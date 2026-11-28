@@ -108,3 +108,26 @@ def test_forecaster_scoring_detects_skill_and_luck():
     s = s.set_index("author")
     assert s.loc["cheater", "p_value_vs_random"] < 0.01
     assert s.loc["coin", "p_value_vs_random"] > 0.01
+
+
+def test_live_window_matches_full_history_signals():
+    """Live keeps only `required_minutes` of 1m history; its signals on strategy-bar closes must
+    equal the backtest's (full history) - this caught the 'filter silently off live' bug."""
+    from bot.live import required_minutes
+    from bot.strategies.engine import build_signals
+    cfg = load_config()
+    cfg["strategies"] = ["breakout"]
+    cfg["symbol_overrides"] = {"X": {"strategies": ["rsi2"]}, "Y": {"strategies": ["ensemble"]}}
+    need = required_minutes(cfg)
+    df = _bars(need + 30 * 1440, seed=7)
+    for strat in ("breakout", "rsi2", "ensemble"):
+        c = load_config()
+        c["strategies"] = [strat]
+        _, full = build_signals(df, c)
+        closes = [t for t in df.index[-20 * 1440:] if (t + pd.Timedelta("1min")).hour % 4 == 0
+                  and (t + pd.Timedelta("1min")).minute == 0]
+        for t in closes[-60:]:
+            _, win = build_signals(df.loc[:t].iloc[-need:], c)
+            assert int(win["side"].iloc[-1]) == int(full.loc[t, "side"]), (strat, t)
+            if int(full.loc[t, "side"]) != 0:
+                assert abs(win["sl"].iloc[-1] - full.loc[t, "sl"]) < 1e-6 * full.loc[t, "sl"], (strat, t)

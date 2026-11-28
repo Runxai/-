@@ -22,12 +22,30 @@ import requests
 from .data import ohlcv_from_ccxt
 from .exchange import BinanceBroker, PaperBroker, Position, fetch_history, make_public_exchange
 from .risk import RiskState, portfolio_allows, size_position
-from .strategies.engine import build_signals
+from .strategies.engine import REGISTRY, build_signals
 from .strategies.regime import describe
 
 log = logging.getLogger("bot.live")
 
-PAPER_MIN_NOTIONAL = {"BTC/USDT:USDT": 100.0, "ETH/USDT:USDT": 20.0}
+PAPER_MIN_NOTIONAL = {"BTC/USDT:USDT": 100.0, "BTC/USDC:USDC": 100.0, "ETH/USDT:USDT": 20.0,
+                      "ETH/USDC:USDC": 20.0}
+CLOSE_GRACE_MS = 3_000      # a 1m candle is treated as closed only 3s after its end (finalisation lag)
+
+
+def required_minutes(cfg: dict) -> int:
+    """1m history needed so every indicator of the enabled strategies is warmed up (live must see
+    the same values as the backtest): 1D channel 50d, SMA200 on 4h = 34d, ensemble 160x4h = 27d."""
+    names = set(cfg.get("strategies", []))
+    for o in (cfg.get("symbol_overrides") or {}).values():
+        names |= set(o.get("strategies", []))
+    need = 20_000
+    if "breakout" in names and cfg.get("breakout", {}).get("channel_filter"):
+        need = max(need, (cfg["breakout"].get("channel_len", 50) + 5) * 1440)
+    if "rsi2" in names:
+        need = max(need, 205 * 240)                                    # SMA200 on 4h
+    if "ensemble" in names:
+        need = max(need, (max(cfg.get("ensemble", {}).get("lookbacks", [160])) + 20) * 240)
+    return need
 
 
 class Notifier:
@@ -106,20 +124,28 @@ class Trader:
         self.risk = RiskState(self.rp)
         self.health = StrategyHealth()
         self.events = load_events(cfg.get("events_file", "events.yaml"))
+        if not self.events:
+            self.notify.send("WARNING: no macro events loaded (events.yaml missing/empty) - news blackout is OFF")
         self.last_bar: dict[str, pd.Timestamp] = {}
-        self._last_sig: dict[str, pd.Series] = {}
-        # strategies on 4h bars only produce signals when a 4h bar closes -> skip the (CPU-heavy)
-        # signal rebuild on other minutes; positions are still managed every minute.
-        names = set(cfg["strategies"])
-        for o in (cfg.get("symbol_overrides") or {}).values():
-            names |= set(o.get("strategies", []))
-        tfs = [pd.Timedelta(cfg.get(n, {}).get("tf", "1min")) for n in names]
-        self.signal_every = max(1, int(min(tfs).total_seconds() // 60)) if tfs else 1
+        self.processed: dict[str, pd.Timestamp] = {}
+        self._alerted: set[str] = set()
+        # strategies on 4h bars only produce signals when a 4h bar closes -> the CPU-heavy signal
+        # rebuild runs only then (per symbol, incl. per-symbol strategy overrides).
+        self.sig_every: dict[str, int] = {}
+        for s in self.symbols:
+            c = symbol_cfg(cfg, s)
+            tfs = [pd.Timedelta(c.get(n, {}).get("tf", "1min")) for n in c["strategies"]]
+            self.sig_every[s] = max(1, int(min(tfs).total_seconds() // 60)) if tfs else 1
+        self.history = max(cfg["history_minutes"], required_minutes(cfg))
         self._load_state()
         self.buf: dict[str, pd.DataFrame] = {}
+        self.tail: dict[str, pd.DataFrame | None] = {}
         for s in self.symbols:
-            self.buf[s] = ohlcv_from_ccxt(fetch_history(self.public, s, cfg["history_minutes"]))
+            self.buf[s] = ohlcv_from_ccxt(fetch_history(self.public, s, self.history))
             log.info("%s: loaded %d bars, last %s", s, len(self.buf[s]), self.buf[s].index[-1])
+            if len(self.buf[s]) < required_minutes(cfg) * 0.95:
+                self.notify.send(f"WARNING {s}: only {len(self.buf[s])} 1m bars of history, indicators not warmed up")
+            self.processed.setdefault(s, self.buf[s].index[-1])
 
     # --- persistence -----------------------------------------------------------------------
     def _load_state(self):
@@ -130,12 +156,14 @@ class Trader:
         self.health.r = st.get("health_r", {})
         self.health.disabled = set(st.get("health_disabled", []))
         self.broker.pos = {s: Position(**p) for s, p in (st.get("positions") or {}).items()}
+        self.processed = {s: pd.Timestamp(t) for s, t in (st.get("processed") or {}).items()}
         if isinstance(self.broker, PaperBroker):
             self.broker.cash = st.get("paper_cash", self.broker.cash)
 
     def _save_state(self):
         st = {"risk": self.risk.to_dict(), "positions": {s: asdict(p) for s, p in self.broker.pos.items()},
-              "health_r": self.health.r, "health_disabled": sorted(self.health.disabled)}
+              "health_r": self.health.r, "health_disabled": sorted(self.health.disabled),
+              "processed": {s: str(t) for s, t in self.processed.items()}}
         if isinstance(self.broker, PaperBroker):
             st["paper_cash"] = self.broker.cash
         tmp = self.state_file.with_suffix(".tmp")
@@ -148,23 +176,37 @@ class Trader:
         pd.DataFrame([row]).to_csv(f, mode="a", header=not f.exists(), index=False)
 
     # --- main loop -------------------------------------------------------------------------
-    def _update_bars(self, s: str) -> bool:
-        b = self.buf[s]
-        since = int(b.index[-1].timestamp() * 1000) + 60_000
-        rows = self.public.fetch_ohlcv(s, "1m", since=since, limit=1500)
+    def _last_ts(self, s: str) -> pd.Timestamp:
+        t = self.tail.get(s)
+        return t.index[-1] if t is not None and len(t) else self.buf[s].index[-1]
+
+    def _update_bars(self, s: str):
+        """New closed candles go to a small `tail` frame; the big history buffer is only rebuilt
+        when strategies need it (strategy-bar closes) - cheap on a small VPS."""
+        last_ms = int(self._last_ts(s).timestamp() * 1000)
         now = self.public.milliseconds()
-        rows = [r for r in rows if r[0] + 60_000 <= now]
-        if not rows:
-            return False
-        b = pd.concat([b, ohlcv_from_ccxt(rows)])
-        self.buf[s] = b[~b.index.duplicated(keep="last")].iloc[-self.cfg["history_minutes"]:]
-        return True
+        gap = max(2, int((now - last_ms) // 60_000) + 2)
+        rows = self.public.fetch_ohlcv(s, "1m", since=last_ms + 60_000, limit=min(1500, gap))
+        rows = [r for r in rows if r[0] + 60_000 + CLOSE_GRACE_MS <= now]
+        if rows:
+            t = pd.concat([self.tail.get(s), ohlcv_from_ccxt(rows)]) if self.tail.get(s) is not None else ohlcv_from_ccxt(rows)
+            self.tail[s] = t[~t.index.duplicated(keep="last")]
+
+    def _full(self, s: str) -> pd.DataFrame:
+        """History + tail as one frame (consolidates the tail into the buffer)."""
+        t = self.tail.get(s)
+        if t is not None and len(t):
+            b = pd.concat([self.buf[s], t])
+            self.buf[s] = b[~b.index.duplicated(keep="last")].iloc[-self.history:]
+            self.tail[s] = None
+        return self.buf[s]
 
     def step(self):
         for s in self.symbols:
             try:
+                self._update_bars(s)
                 self._step_symbol(s)
-            except Exception as e:   # one symbol failing must not stop the others
+            except Exception as e:   # one symbol failing must not stop the others; bars stay unprocessed
                 log.exception("%s: step failed: %s", s, e)
         self._daily_report()
         self._save_state()
@@ -172,10 +214,9 @@ class Trader:
 
     def _daily_report(self):
         """Once per UTC day: equity, day/month result, open positions -> log + Telegram."""
-        days = [b for b in self.last_bar.values()]
-        if not days:
+        if not self.last_bar:
             return
-        today = max(days).strftime("%Y-%m-%d")
+        today = max(self.last_bar.values()).strftime("%Y-%m-%d")
         rep = getattr(self, "_report", None) or {"day": today, "day_eq": None, "month": today[:7], "month_eq": None}
         eq = self.broker.equity()
         if rep["day_eq"] is None:
@@ -185,90 +226,128 @@ class Trader:
             m = (eq / rep["month_eq"] - 1) * 100 if rep["month_eq"] else 0.0
             pos = ", ".join(f"{s} {'L' if p.side == 1 else 'S'} @{p.entry:.2f}" for s, p in self.broker.pos.items()) or "none"
             self.notify.send(f"DAILY {rep['day']}: equity ${eq:.2f} | day {d:+.2f}% | month {m:+.2f}% | "
-                             f"open: {pos} | trades today {self.risk.trades_today}"
-                             + (" | KILL SWITCH ON" if self.risk.killed else ""))
+                             f"open: {pos}" + (" | KILL SWITCH ON" if self.risk.killed else ""))
             rep["day"], rep["day_eq"] = today, eq
             if today[:7] != rep["month"]:
                 rep["month"], rep["month_eq"] = today[:7], eq
         self._report = rep
 
+    def _is_boundary(self, s: str, t: pd.Timestamp) -> bool:
+        return int((t + pd.Timedelta("1min")).timestamp() // 60) % self.sig_every[s] == 0
+
     def _step_symbol(self, s: str):
-        if not self._update_bars(s):
+        pr = self.processed[s]
+        t = self.tail.get(s)
+        parts = [self.buf[s].loc[self.buf[s].index > pr]]
+        if t is not None:
+            parts.append(t.loc[t.index > pr])
+        new = pd.concat(parts) if len(parts) > 1 else parts[0]
+        if new.empty:
             return
+        buf = None
         cfg = symbol_cfg(self.cfg, s)
-        buf = self.buf[s]
-        bar, now = buf.iloc[-1], buf.index[-1]
-        price = float(bar["close"])
+        now = new.index[-1]
+        price = float(new["close"].iloc[-1])
+        hi, lo, op = float(new["high"].max()), float(new["low"].min()), float(new["open"].iloc[0])
         if isinstance(self.broker, PaperBroker):
             self.broker.last_px[s] = price
         equity = self.broker.equity()
         self.risk.new_bar(now, equity)
-        minute_idx = int((now + pd.Timedelta("1min")).timestamp() // 60)
-        if s not in self._last_sig or minute_idx % self.signal_every == 0:
+        boundaries = [t for t in new.index if self._is_boundary(s, t)]
+        sig = None
+        if boundaries:
+            buf = self._full(s)
             _, sig = build_signals(buf, cfg)
-            last = sig.iloc[-1]
-            self._last_sig[s] = last.copy()
-        else:
-            last = self._last_sig[s].copy()
-            last["side"] = 0          # a signal is only valid on the bar where it was generated
 
         # 1) position closed on the exchange by its own SL/TP
         if self.broker.closed_on_exchange(s):
             meta = self.broker.pos[s]
-            pnl = self.broker.forget(s)
+            pnl = self.broker.forget(s, price)
             self._on_closed(s, meta, price, pnl, "exchange SL/TP", now)
 
         pos = self.broker.position(s)
         if pos is not None:   # 2) manage
-            pos.bars += 1
-            hit = self.broker.check_levels(s, float(bar["high"]), float(bar["low"]), float(bar["open"]))
+            if pos.strategy == "external" and s not in self._alerted:
+                self._alerted.add(s)
+                self.notify.send(f"ALERT {s}: position not opened by the bot (or state lost) - NOT managed, "
+                                 f"no bot stop. Check it manually!")
+            age_min = (now - pd.Timestamp(pos.opened_at)).total_seconds() / 60 if pos.opened_at else 0
+            hit = self.broker.check_levels(s, hi, lo, op)
             reason, exit_px = None, price
             if hit:
                 exit_px, reason = hit
-            elif pos.bars >= pos.max_bars:
+            elif pos.opened_at and age_min >= pos.max_bars:
                 reason = "time stop"
-            elif self.risk.killed:
+            elif self.risk.killed and pos.strategy != "external":
                 reason = "kill switch"
+            elif boundaries and pos.strategy in REGISTRY and hasattr(REGISTRY[pos.strategy], "exit_now") \
+                    and REGISTRY[pos.strategy].exit_now(buf, cfg[pos.strategy], pos.side):
+                reason = "signal exit"
             if reason:
                 pnl = self.broker.close(s, exit_px, reason)
                 self._on_closed(s, pos, exit_px, pnl, reason, now)
-        elif int(last["side"]) != 0:   # 3) entry
-            key = f"{s}:{last['strategy']}"
-            ok, why = self.risk.can_trade(now, equity)
-            if ok and key in self.health.disabled:
-                ok, why = False, "disabled by health monitor"
-            if ok and self._near_event(now):
-                ok, why = False, "macro event blackout"
-            if ok:
-                ok, why = portfolio_allows(list(self.broker.pos.values()), int(last["side"]), equity, self.rp)
-            if ok:
-                self._try_open(s, last, price, equity, now, cfg["risk"])
-            else:
-                log.info("%s signal %s %+d ignored: %s", s, last["strategy"], int(last["side"]), why)
+        elif sig is not None:   # 3) entry - only on a fresh boundary bar
+            t = boundaries[-1]
+            row = sig.loc[t]
+            if int(row["side"]) != 0:
+                if (now - t) > pd.Timedelta(minutes=2):
+                    log.info("%s signal at %s is stale (now %s) - skipped", s, t, now)
+                else:
+                    self._consider_entry(s, cfg, row, price, equity, now)
         if s not in self.last_bar or now.minute % 15 == 0:
-            log.info("heartbeat %s %s price=%.4f equity=%.2f regime=%s (%+.2f) pos=%s", s, now, price, equity,
-                     describe(last["score"]), last["score"], "yes" if self.broker.position(s) else "flat")
+            sc = float(sig["score"].iloc[-1]) if sig is not None else float("nan")
+            log.info("heartbeat %s %s price=%.4f equity=%.2f regime=%s pos=%s", s, now, price, equity,
+                     describe(sc) if sig is not None else "-", "yes" if self.broker.position(s) else "flat")
         self.last_bar[s] = now
+        self.processed[s] = now      # only after everything above succeeded
+
+    def _consider_entry(self, s, cfg, row, price, equity, now):
+        key = f"{s}:{row['strategy']}"
+        ok, why = self.risk.can_trade(now, equity)
+        if ok and key in self.health.disabled:
+            ok, why = False, "disabled by health monitor"
+        if ok and self._near_event(now):
+            ok, why = False, "macro event blackout"
+        if ok:
+            self._try_open(s, row, price, equity, now, cfg)
+        else:
+            log.info("%s signal %s %+d ignored: %s", s, row["strategy"], int(row["side"]), why)
 
     def _near_event(self, now) -> bool:
         b, a = self.cfg.get("event_blackout_min", [30, 60])
         return any(-pd.Timedelta(minutes=b) <= now - e <= pd.Timedelta(minutes=a) for e in self.events)
 
-    def _try_open(self, s: str, sig: pd.Series, price: float, equity: float, now, sym_rp: dict | None = None):
-        rp = dict(sym_rp or self.rp)     # per-symbol risk override (e.g. calmer sleeve at 1%)
+    def _try_open(self, s: str, sig: pd.Series, price: float, equity: float, now, cfg: dict):
+        rp = dict(cfg["risk"])     # per-symbol risk override (e.g. calmer sleeve at 1%)
         rp["min_notional"] = (self.broker.min_notional(s) if isinstance(self.broker, BinanceBroker)
                               else PAPER_MIN_NOTIONAL.get(s, 5.0))
-        side = int(sig["side"])
-        sz = size_position(equity, price, float(sig["sl"]), float(sig["tp"]), rp)
+        side, sl, tp = int(sig["side"]), float(sig["sl"]), float(sig["tp"])
+        sz = size_position(equity, price, sl, tp, rp)
         if not sz.ok:
             log.info("%s signal %s rejected: %s", s, sig["strategy"], sz.reason)
             return
-        p = Position(side, sz.qty, price, float(sig["sl"]), float(sig["tp"]), str(now), sig["strategy"],
-                     int(sig["max_bars"]), sz.leverage, sz.risk_usd, s)
-        p = self.broker.open(p, price)
+        qty = self.broker.round_qty(s, sz.qty)                  # exchange step size (truncates)
+        costs = 2 * rp["taker_fee"] + 2 * rp["slippage"]
+        if qty <= 0 or qty * price < rp["min_notional"]:
+            log.info("%s signal rejected: rounded size %.6f (=$%.2f) below exchange minimum", s, qty, qty * price)
+            return
+        risk_usd = qty * (abs(price - sl) + price * costs)
+        ok, why = portfolio_allows(list(self.broker.pos.values()), side, equity, rp, new_risk=risk_usd)
+        if not ok:
+            log.info("%s signal %s ignored: %s", s, sig["strategy"], why)
+            return
+        use_tp = cfg.get(sig["strategy"], {}).get("exit_mode", "fixed") != "signal"
+        p = Position(side, qty, price, sl, tp, str(now), sig["strategy"], int(min(sig["max_bars"], 10**9)),
+                     sz.leverage, risk_usd, s, use_tp=use_tp)
+        try:
+            p = self.broker.open(p, price)
+        except Exception as e:
+            self.notify.send(f"CRITICAL {s}: open failed: {e}")
+            return
         self.risk.on_open()
         self.notify.send(f"OPEN {'LONG' if side == 1 else 'SHORT'} {s} {p.qty} @ {p.entry:.4f} "
-                         f"SL {p.sl:.4f} TP {p.tp:.4f} x{p.leverage} risk ${p.risk_usd:.2f} [{p.strategy}]")
+                         f"SL {p.sl:.4f}" + (f" TP {p.tp:.4f}" if use_tp else " (exit on signal)") +
+                         f" x{p.leverage} risk ${p.risk_usd:.2f} [{p.strategy}]")
 
     def _on_closed(self, s: str, pos: Position, px: float, pnl: float, reason: str, now):
         self.risk.on_close(pnl, now)
@@ -282,11 +361,12 @@ class Trader:
                        "entry": pos.entry, "exit": px, "qty": pos.qty, "leverage": pos.leverage,
                        "pnl": pnl, "r": r, "reason": reason, "equity": eq})
         if self.risk.killed:
-            self.notify.send("KILL SWITCH: max drawdown hit. Trading stopped. Review before resetting state.")
+            self.notify.send("KILL SWITCH: max drawdown hit. Trading stopped. Review, then "
+                             "`python main.py reset-kill`.")
 
     def run(self):
         self.notify.send(f"bot started mode={self.cfg['mode']} symbols={self.symbols} "
-                         f"equity=${self.broker.equity():.2f} strategies={self.cfg['strategies']}")
+                         f"equity=${self.broker.equity():.2f}")
         while True:
             try:
                 self.step()

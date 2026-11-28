@@ -116,15 +116,18 @@ class RiskState:
         return st
 
 
-def portfolio_allows(open_positions: list, side: int, equity: float, rp: dict) -> tuple[bool, str]:
+def portfolio_allows(open_positions: list, side: int, equity: float, rp: dict,
+                     new_risk: float | None = None) -> tuple[bool, str]:
     """Portfolio-level limits across symbols (crypto is highly correlated: 4 alt longs ~ 1 big bet)."""
     if len(open_positions) >= rp.get("max_open_positions", 1):
         return False, f"max open positions ({rp.get('max_open_positions', 1)})"
     same = sum(1 for p in open_positions if p.side == side)
     if same >= rp.get("max_same_direction", 1):
         return False, f"max positions in the same direction ({rp.get('max_same_direction', 1)})"
-    open_risk = sum(p.risk_usd for p in open_positions)
-    if equity > 0 and open_risk + equity * rp["risk_per_trade"] > equity * rp.get("max_total_risk", 1.0) + 1e-9:
+    # positions without known risk (adopted/external) count as one full risk unit
+    open_risk = sum(p.risk_usd if p.risk_usd else equity * rp["risk_per_trade"] for p in open_positions)
+    add = new_risk if new_risk is not None else equity * rp["risk_per_trade"]
+    if equity > 0 and open_risk + add > equity * rp.get("max_total_risk", 1.0) + 1e-9:
         return False, "max total open risk"
     return True, ""
 

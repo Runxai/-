@@ -13,7 +13,7 @@ class FakeEx:
         self.t = 0
 
     def milliseconds(self):
-        return int(self.df.index[self.t].timestamp() * 1000) + 60_000
+        return int(self.df.index[self.t].timestamp() * 1000) + 65_000
 
     def fetch_ohlcv(self, symbol, tf, since=None, limit=1500):
         d = self.df.iloc[: self.t + 1]

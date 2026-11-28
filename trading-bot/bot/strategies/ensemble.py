@@ -67,11 +67,28 @@ def signals(df: pd.DataFrame, reg: pd.DataFrame, p: dict, rp: dict) -> pd.DataFr
     mbars = mb.reindex(df.index).fillna(p.get("max_bars", 20000))
     c = df["close"]
     risk = p.get("sl_atr", 2.0) * atr1
-    tp_r = p.get("tp_r", 3.0) if p.get("exit_mode", "fixed") == "fixed" else 1000.0
     out = pd.DataFrame(index=df.index)
     out["side"] = side
     out["sl"] = np.where(side == 1, c - risk, c + risk)
-    out["tp"] = np.where(side == 1, c + tp_r * risk, c - tp_r * risk)
+    if p.get("exit_mode", "fixed") == "fixed":
+        tp_r = p.get("tp_r", 3.0)
+        out["tp"] = np.where(side == 1, c + tp_r * risk, c - tp_r * risk)
+    else:   # no target: a far, always-positive placeholder (live should not place a TP order)
+        out["tp"] = np.where(side == 1, c * 6.0, c * 0.01)
     out["max_bars"] = mbars
     out["strategy"] = NAME
     return out
+
+
+def exit_now(df: pd.DataFrame, p: dict, side: int) -> bool:
+    """LIVE helper for exit_mode='signal': call on the 1m bar that closes a `tf` bar while an
+    ensemble position is open. True -> close the position at market (same rule as the backtest)."""
+    if p.get("exit_mode", "fixed") != "signal":
+        return False
+    tf = p.get("tf", "4h")
+    hb = ta.resample(df, tf)
+    if df.index[-1] + pd.Timedelta("1min") != hb.index[-1] + pd.Timedelta(tf):
+        return False                     # last HTF bar not closed yet
+    e = ensemble_state(hb, p.get("lookbacks", (10, 20, 40, 80, 160))).iloc[-1]
+    lvl = p.get("exit_level", 0.0)
+    return bool(e <= lvl) if side == 1 else bool(e >= -lvl)

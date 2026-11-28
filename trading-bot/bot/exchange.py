@@ -27,6 +27,7 @@ class Position:
     opened_ms: int = 0
     entry_fee: float = 0.0
     bars: int = 0
+    use_tp: bool = True      # False for strategies that exit on signal (no exchange take-profit)
 
 
 def make_public_exchange() -> ccxt.Exchange:
@@ -47,20 +48,20 @@ def fetch_history(ex: ccxt.Exchange, symbol: str, minutes: int) -> list:
         if len(batch) < 2:
             break
     dedup = {r[0]: r for r in rows}
-    return [dedup[k] for k in sorted(dedup) if k + 60_000 <= now]
+    return [dedup[k] for k in sorted(dedup) if k + 63_000 <= now]   # +3s: candle finalisation lag
 
 
 def _level_hit(p: Position, high: float, low: float, open_: float, buffer: float = 0.0):
-    """(exit_price, reason) if stop/target touched during the bar; stop checked first."""
+    """(exit_price, reason) if stop/target touched during the bar(s); stop checked first."""
     if p.side == 1:
         if low <= p.sl * (1 - buffer):
             return min(p.sl, open_), "stop"
-        if high >= p.tp * (1 + buffer):
+        if p.use_tp and high >= p.tp * (1 + buffer):
             return p.tp, "target"
     else:
         if high >= p.sl * (1 + buffer):
             return max(p.sl, open_), "stop"
-        if low <= p.tp * (1 - buffer):
+        if p.use_tp and low <= p.tp * (1 - buffer):
             return p.tp, "target"
     return None
 
@@ -81,6 +82,9 @@ class PaperBroker:
 
     def position(self, symbol: str) -> Position | None:
         return self.pos.get(symbol)
+
+    def round_qty(self, symbol: str, qty: float) -> float:
+        return qty
 
     def open(self, p: Position, price: float) -> Position:
         p.entry = price * (1 + self.rp["slippage"] * p.side)
@@ -104,6 +108,9 @@ class PaperBroker:
 
     def closed_on_exchange(self, symbol: str) -> bool:
         return False
+
+    def forget(self, symbol: str, price: float) -> float:
+        return self.close(symbol, price, "forget")
 
 
 class BinanceBroker:
@@ -151,8 +158,8 @@ class BinanceBroker:
         out = {}
         for p in self.ex.fetch_positions():
             amt = float(p.get("contracts") or 0)
-            if amt:
-                out[p["symbol"]] = (1 if p.get("side") == "long" else -1, amt, float(p.get("entryPrice") or 0))
+            if amt and p.get("side") in ("long", "short"):
+                out[p["symbol"]] = (1 if p["side"] == "long" else -1, amt, float(p.get("entryPrice") or 0))
         self._positions_cache = (time.time(), out)
         return out
 
@@ -165,36 +172,80 @@ class BinanceBroker:
             self.pos[symbol] = Position(side, qty, entry, 0, 0, "", "external", 10**9, 0, 0, symbol)
         return self.pos[symbol]
 
-    def closed_on_exchange(self, symbol: str) -> bool:
-        """True if we think we hold a position but the exchange says flat (SL/TP filled)."""
-        return symbol in self.pos and symbol not in self._exchange_positions()
-
-    def realized_pnl(self, p: Position) -> float:
-        """Sum of realised PnL minus commissions of fills since the position opened."""
+    def round_qty(self, symbol: str, qty: float) -> float:
         try:
-            trades = self.ex.fetch_my_trades(p.symbol, since=p.opened_ms or None)
-            pnl = sum(float(t["info"].get("realizedPnl", 0)) for t in trades)
-            fees = sum(float((t.get("fee") or {}).get("cost") or 0) for t in trades)
+            return float(self.ex.amount_to_precision(symbol, qty))
+        except Exception:          # below minimum amount -> ccxt raises
+            return 0.0
+
+    def closed_on_exchange(self, symbol: str) -> bool:
+        """True if we think we hold a position but the exchange says flat (SL/TP filled).
+        Double-checked with a fresh snapshot so a glitchy response never strips live stops."""
+        if symbol not in self.pos or symbol in self._exchange_positions():
+            return False
+        time.sleep(1)
+        self._positions_cache = (0.0, {})
+        return symbol not in self._exchange_positions()
+
+    def realized_pnl(self, p: Position) -> float | None:
+        """Realised PnL minus commissions of all fills since the position opened. Binance returns
+        at most 7 days per request, so long positions are fetched in 7-day windows.
+        Returns None if it cannot be determined (caller falls back to an estimate)."""
+        try:
+            now = self.ex.milliseconds()
+            since = p.opened_ms or now - 7 * 86_400_000
+            pnl = fees = 0.0
+            while since < now:
+                end = min(since + 7 * 86_400_000 - 1, now)
+                for t in self.ex.fetch_my_trades(p.symbol, since=since, params={"endTime": end}):
+                    pnl += float(t["info"].get("realizedPnl", 0) or 0)
+                    fee = t.get("fee") or {}
+                    if fee.get("currency") in ("USDT", "USDC", None):   # BNB-paid fees: not in USD
+                        fees += float(fee.get("cost") or 0)
+                since = end + 1
             return pnl - fees
         except Exception as e:
             log.warning("realized pnl %s: %s", p.symbol, e)
-            return 0.0
+            return None
+
+    @staticmethod
+    def _estimate_pnl(p: Position, px: float, fee: float = 0.0005) -> float:
+        return p.side * (px - p.entry) * p.qty - fee * p.qty * (p.entry + px)
 
     # --- trading -----------------------------------------------------------------------------
     def open(self, p: Position, price: float) -> Position:
+        """Market entry + exchange-side stop (mandatory) + take-profit (if use_tp).
+        If the stop cannot be placed, the position is closed immediately and an error is raised."""
         s = p.symbol
         try:
             self.ex.set_margin_mode(self.cfg["risk"]["margin_mode"], s)
         except Exception as e:
-            log.debug("margin mode: %s", e)
+            if "No need to change" not in str(e) and "-4046" not in str(e):
+                log.warning("%s: margin mode %s not set: %s", s, self.cfg["risk"]["margin_mode"], e)
         self.ex.set_leverage(p.leverage, s)
         qty = float(self.ex.amount_to_precision(s, p.qty))
         side, exit_side = ("buy", "sell") if p.side == 1 else ("sell", "buy")
-        p.opened_ms = self.ex.milliseconds() - 1000
-        order = self.ex.create_order(s, "market", side, qty)
-        p.qty, p.entry = qty, float(order.get("average") or price)
+        p.opened_ms = self.ex.milliseconds() - 10_000
+        cid = f"bot{int(time.time() * 1000)}"
+        try:
+            order = self.ex.create_order(s, "market", side, qty, None, {"newClientOrderId": cid})
+            p.entry = float(order.get("average") or price)
+        except Exception as e:
+            # the request may have failed AFTER the order filled (timeout) -> check the position
+            log.error("%s: entry order error %s - checking whether it filled", s, e)
+            time.sleep(2)
+            self._positions_cache = (0.0, {})
+            ex = self._exchange_positions().get(s)
+            if not ex or ex[0] != p.side:
+                raise
+            p.entry = ex[2] or price
+            qty = ex[1]
+        p.qty = qty
+        self.pos[s] = p
+        self._positions_cache = (0.0, {})
         common = {"reduceOnly": True, "workingType": "MARK_PRICE"}
-        for kind, px in (("stopLossPrice", p.sl), ("takeProfitPrice", p.tp)):
+        legs = [("stopLossPrice", p.sl)] + ([("takeProfitPrice", p.tp)] if p.use_tp else [])
+        for kind, px in legs:
             px = float(self.ex.price_to_precision(s, px))
             for attempt in range(3):
                 try:
@@ -204,13 +255,16 @@ class BinanceBroker:
                     log.error("%s: failed to place %s (attempt %d): %s", s, kind, attempt + 1, e)
                     time.sleep(1)
             else:
-                log.critical("%s: %s NOT placed on exchange - enforced in software", s, kind)
-        self.pos[s] = p
-        self._positions_cache = (0.0, {})
+                if kind == "stopLossPrice":
+                    log.critical("%s: STOP NOT PLACED - closing the position immediately", s)
+                    self.close(s, price, "no stop")
+                    raise RuntimeError(f"{s}: stop-loss could not be placed; position closed at market")
+                log.error("%s: take-profit not placed - enforced in software", s)
         return p
 
     def close(self, symbol: str, price: float, reason: str) -> float:
         p = self.pos.get(symbol)
+        self._positions_cache = (0.0, {})
         ex = self._exchange_positions().get(symbol)
         if ex:
             side, qty, _ = ex
@@ -219,21 +273,37 @@ class BinanceBroker:
         self._positions_cache = (0.0, {})
         time.sleep(1)
         pnl = self.realized_pnl(p) if p else 0.0
+        if pnl is None:
+            pnl = self._estimate_pnl(p, price)
         self.pos.pop(symbol, None)
         return pnl
 
-    def forget(self, symbol: str) -> float:
+    def forget(self, symbol: str, price: float) -> float:
         """Position was closed by exchange-side SL/TP: clean up orders, return realised PnL."""
         p = self.pos.pop(symbol)
         self.cancel_all(symbol)
-        return self.realized_pnl(p)
+        pnl = self.realized_pnl(p)
+        if pnl is None:   # estimate from the level that most likely filled
+            px = p.sl if (p.side == 1 and price <= p.entry) or (p.side == -1 and price >= p.entry) else p.tp
+            pnl = self._estimate_pnl(p, px)
+        return pnl
 
-    def cancel_all(self, symbol: str):
+    def cancel_all(self, symbol: str) -> bool:
+        """Cancel regular + conditional (algo) orders and verify nothing is left (a leftover
+        reduce-only stop could later close a NEW position)."""
         for params in ({}, {"trigger": True}):
             try:
                 self.ex.cancel_all_orders(symbol, params)
             except Exception as e:
-                log.debug("cancel %s: %s", symbol, e)
+                log.warning("cancel %s %s: %s", symbol, params, e)
+        try:
+            left = self.ex.fetch_open_orders(symbol) + self.ex.fetch_open_orders(symbol, None, None, {"trigger": True})
+            if left:
+                log.error("%s: %d orders still open after cancel", symbol, len(left))
+                return False
+        except Exception as e:
+            log.warning("verify cancel %s: %s", symbol, e)
+        return True
 
     def check_levels(self, symbol: str, high: float, low: float, open_: float):
         """Software fallback, only if price went clearly past a level the exchange should have hit."""

@@ -68,7 +68,8 @@ def apply_filters(df: pd.DataFrame, side: pd.Series, p: dict) -> pd.Series:
             side = side.where(~((side == 1) & (st == -1)) & ~((side == -1) & (st == 1)), 0)
     if p.get("channel_filter"):
         ch = ta.align_htf(regression_channel(hb["close"], p.get("channel_len", 50))["slope_pct"], tf, df.index)
-        side = side.where(~((side == 1) & (ch <= 0)) & ~((side == -1) & (ch >= 0)), 0)
+        # NaN (not enough history to fit the channel) BLOCKS the trade instead of silently passing
+        side = side.where(~((side == 1) & ~(ch > 0)) & ~((side == -1) & ~(ch < 0)), 0)
     z = p.get("positioning_z")
     if z:
         for col in ("funding_z", "crowd_ls_z"):

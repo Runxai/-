@@ -17,7 +17,7 @@ class ReplayExchange:
         self.now = None   # pd.Timestamp of the last CLOSED minute
 
     def milliseconds(self):
-        return int(self.now.timestamp() * 1000) + 60_000
+        return int(self.now.timestamp() * 1000) + 65_000   # 5s after the candle closed
 
     def fetch_ohlcv(self, symbol, tf="1m", since=None, limit=1500):
         df = self.data[symbol]
@@ -29,7 +29,7 @@ class ReplayExchange:
 def run_replay(cfg: dict, symbols: dict[str, str], start: str, end: str, equity: float, out_dir: str,
                market_of: dict | None = None) -> pd.DataFrame:
     """symbols: {ccxt_symbol: archive_symbol}, e.g. {'BTC/USDT:USDT': 'BTCUSDT'}."""
-    warm = pd.Timestamp(start, tz="UTC") - pd.Timedelta(minutes=cfg["history_minutes"] + 10)
+    warm = pd.Timestamp(start, tz="UTC") - pd.Timedelta(minutes=max(cfg["history_minutes"], live.required_minutes(cfg)) + 10)
     data = {cs: download_klines(a, "1m", warm.strftime("%Y-%m-%d"), end, market=(market_of or {}).get(a, "futures"))
             for cs, a in symbols.items()}
     ex = ReplayExchange(data)

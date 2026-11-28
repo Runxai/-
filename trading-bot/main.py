@@ -42,7 +42,7 @@ def _setup_logging(cfg):
 def main():
     ap = argparse.ArgumentParser(description="Binance USDT-M futures bot")
     ap.add_argument("command", choices=["download", "backtest", "research", "compare", "scan", "montecarlo",
-                                       "portfolio", "news", "levels", "events", "forecasters", "calc", "preflight", "status", "run"])
+                                       "portfolio", "news", "levels", "events", "forecasters", "calc", "preflight", "reset-kill", "status", "run"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--start", default="2025-06-01")
@@ -173,6 +173,14 @@ def main():
         r = leverage_calc(a.equity, notional, a.leverage, a.margin_mode, a.stop, a.tp)
         for k, v in r.items():
             print(f"  {k:26s} {v:,.2f}" if isinstance(v, float) else f"  {k:26s} {v}")
+
+    elif a.command == "reset-kill":
+        import json
+        f = Path(cfg["state_dir"]) / f"state_{cfg['mode']}.json"
+        st = json.loads(f.read_text())
+        st["risk"].update(killed=False, peak_equity=0.0, consecutive_losses=0, cooldown_until=None)
+        f.write_text(json.dumps(st, indent=2))
+        print(f"kill switch reset in {f}; positions and history kept. Peak equity restarts from now.")
 
     elif a.command == "preflight":
         from bot.preflight import run

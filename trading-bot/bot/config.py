@@ -14,7 +14,7 @@ DEFAULTS: dict = {
     "symbol_overrides": {},     # per-symbol parameter overrides, e.g. {"ETH/USDT:USDT": {"breakout": {...}}}
     "symbols_scan": [],         # empty = top by volume
     "loop_seconds": 5,          # how often the live loop wakes up
-    "history_minutes": 20000,   # 1m bars kept in memory (~14 days, enough for 4h EMA50)
+    "history_minutes": 20000,   # minimum; the live loop raises it to what the strategies need (~55 days)
     "strategies": ["breakout"],  # only approach with positive (small!) edge in tests, see docs/RESEARCH.md
 
     "risk": {
@@ -97,6 +97,11 @@ DEFAULTS: dict = {
         "tp_r": 2.0,
         "max_bars": 720,
         "with_trend": False,
+    },
+
+    "ensemble": {                    # Donchian ensemble (Zarattini et al. 2025), exit on signal
+        "tf": "4h", "lookbacks": [10, 20, 40, 80, 160], "thr": 0.6,
+        "exit_mode": "signal", "exit_level": 0.0, "sl_atr": 2.0, "max_bars": 10**7,
     },
 
     "rsi2": {                        # second strategy: buy dips / sell rips in the 4h trend
