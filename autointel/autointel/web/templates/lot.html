@@ -1,0 +1,30 @@
+{% extends "base.html" %}{% import "_macros.html" as m %}{% block body %}{% set d = a.get('deal', {}) %}{% set v = a.get('valuation', {}) %}
+<h1>{{ lot.year }} {{ lot.make }} {{ lot.model }} {{ m.verdict(a.get('verdict')) }}</h1>
+<p class="muted">{{ lot.source|upper }} #{{ lot.lot_number }} · {{ lot.location }} · торги {{ lot.sale_date }} · VIN <a href="/vin?q={{ lot.vin }}">{{ lot.vin }}</a> · продавець {{ lot.seller_name }}</p>
+<div class="grid k">
+<div class="card kpi"><div class="v">{{ d.get('max_bid')|money }}</div><div class="l">Макс. ставка (з урахуванням маржі)</div></div>
+<div class="card kpi"><div class="v">{{ lot.current_bid|money }}</div><div class="l">Поточна ставка</div></div>
+<div class="card kpi"><div class="v">{{ d.get('profit_at_current_bid')|money }}</div><div class="l">Прибуток при поточній ставці</div></div>
+<div class="card kpi"><div class="v">{{ a.get('risk') }}</div><div class="l">Ризик (0–100)</div></div>
+<div class="card kpi"><div class="v">{{ a.get('liquidity') }}</div><div class="l">Ліквідність ({{ a.get('liquidity_source') }})</div></div>
+<div class="card kpi"><div class="v">{{ a.get('score') }}</div><div class="l">Скор</div></div>
+</div>
+<div class="grid two" style="margin-top:12px">
+<div class="card"><h2>Економіка угоди</h2><dl>
+<dt>Ринкова ціна (clean)</dt><dd>{{ d.get('retail_clean')|money }} <span class="muted">({{ v.get('method') }}, comps {{ v.get('comps') }}, впевненість {{ v.get('confidence') }})</span></dd>
+<dt>Вихідний тайтл</dt><dd>{{ d.get('exit_title') }}</dd><dt>Ціна продажу</dt><dd>{{ d.get('resale_value')|money }}</dd>
+{% for k,val in d.get('breakdown',{}).items() %}<dt>{{ k }}</dt><dd>{{ val|money }}</dd>{% endfor %}
+<dt>ACV / ремонт (страхова)</dt><dd>{{ lot.acv|money }} / {{ lot.repair_estimate|money }}</dd></dl></div>
+<div class="card"><h2>Ризики</h2><ul class="flags">{% for r in a.get('risk_reasons', []) %}<li>{{ r }}</li>{% endfor %}</ul>
+{% if a.get('problem_model') %}<p class="pill warn">⚠ {{ a.problem_model }}</p>{% endif %}
+<p class="muted">Стан: {{ lot.run_drive }} · ключі: {{ 'так' if lot.keys else 'ні' }} · подушки: {{ 'спрацювали' if lot.airbags_deployed else 'ні' }} · одометр {{ lot.odometer|num }} ({{ lot.odometer_brand }})</p></div>
+</div>
+<div class="card" style="margin-top:12px"><h2>Думка «мозку» ({{ brain }})</h2>
+{% if a.get('brain') %}{% set b = a.brain %}<p>{{ m.verdict(b.decision) }} впевненість {{ b.confidence }} · корекція макс. ставки {{ b.max_bid_adjustment_pct }}%</p>
+<div class="grid two"><div><b>Чому</b><ul>{% for x in b.key_reasons %}<li>{{ x }}</li>{% endfor %}</ul></div>
+<div><b>Червоні прапорці</b><ul>{% for x in b.red_flags %}<li>{{ x }}</li>{% endfor %}</ul><b>Перевірити до ставки</b><ul>{% for x in b.inspect_before_bid %}<li>{{ x }}</li>{% endfor %}</ul></div></div>
+{% elif llm_on %}<form method="post" action="/lots/{{ lot.id }}/brain"><button>Запитати аналіз</button></form>
+{% else %}<p class="muted">Додайте ANTHROPIC_API_KEY у .env, щоб отримувати експертний вердикт.</p>{% endif %}</div>
+{% if rep %}<div class="card" style="margin-top:12px"><h2>Історія VIN</h2><ul class="flags">{% for f in rep.flags %}<li><span class="pill {{ f.level }}">{{ f.code }}</span> {{ f.text }}</li>{% endfor %}</ul>
+<a href="/vin?q={{ lot.vin }}">Повний звіт →</a></div>{% endif %}
+{% endblock %}

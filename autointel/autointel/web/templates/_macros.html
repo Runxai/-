@@ -1,0 +1,15 @@
+{% macro verdict(v) -%}
+<span class="pill {{ {'STRONG BUY':'good','CONSIDER':'info','WATCH':'warn','PASS':'bad'}.get(v,'info') }}">{{ v or '—' }}</span>
+{%- endmacro %}
+{% macro risk(r) -%}
+<span class="pill {{ 'good' if r is not none and r < 30 else 'warn' if r is not none and r < 60 else 'bad' }}">{{ r if r is not none else '—' }}</span>
+{%- endmacro %}
+{% macro lotrow(l) -%}{% set a = l.analysis or {} %}{% set d = a.get('deal', {}) %}
+<tr><td><a href="/lots/{{ l.id }}">{{ l.year }} {{ l.make }} {{ l.model }}</a><div class="muted">{{ l.source|upper }} #{{ l.lot_number }} · {{ l.location }}</div></td>
+<td>{{ l.sale_date }}</td><td>{{ l.title_type }}</td><td>{{ l.primary_damage }}</td><td>{{ l.run_drive }}</td>
+<td class="r">{{ l.odometer|num }}</td><td class="r">{{ l.current_bid|money }}</td><td class="r"><b>{{ d.get('max_bid')|money }}</b></td>
+<td class="r">{{ d.get('resale_value')|money }}</td><td class="r">{{ risk(a.get('risk')) }}</td><td class="r">{{ l.score }}</td><td>{{ verdict(a.get('verdict')) }}</td></tr>
+{%- endmacro %}
+{% macro lothead() -%}
+<tr><th>Авто</th><th>Торги</th><th>Тайтл</th><th>Пошкодж.</th><th>Запуск</th><th class="r">Пробіг</th><th class="r">Ставка</th><th class="r">Макс. ставка</th><th class="r">Продаж (вихід)</th><th class="r">Ризик</th><th class="r">Скор</th><th>Вердикт</th></tr>
+{%- endmacro %}

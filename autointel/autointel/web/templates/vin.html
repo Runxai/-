@@ -1,0 +1,26 @@
+{% extends "base.html" %}{% block body %}
+<h1>VIN-історія (власний «Carfax»)</h1>
+<form class="row card" method="get"><input name="q" value="{{ q or '' }}" placeholder="17 символів VIN" size="24" maxlength="17">
+<label class="row"><input type="checkbox" name="online" value="true"> оновити з джерел (NHTSA, NMVTIS, MarketCheck)</label><button>Перевірити</button></form>
+{% if q and not rep %}<p class="card pill bad">Невалідний VIN</p>{% endif %}
+{% if rep %}
+<div class="grid k" style="margin-top:12px">
+<div class="card kpi"><div class="v">{{ rep.owners_estimate or '?' }}</div><div class="l">Власників (оцінка)</div></div>
+<div class="card kpi"><div class="v">{{ rep.last_odometer|num }}</div><div class="l">Останній пробіг ({{ rep.last_odometer_date }})</div></div>
+<div class="card kpi"><div class="v">{{ rep.last_service_odometer|num }}</div><div class="l">Останнє ТО ({{ rep.last_service_date or '—' }})</div></div>
+<div class="card kpi"><div class="v">{{ rep.miles_since_service|num }}</div><div class="l">Миль від останнього ТО</div></div>
+<div class="card kpi"><div class="v">{{ rep.dealer_service_share|pct }}</div><div class="l">ТО у дилера</div></div>
+<div class="card kpi"><div class="v">{{ rep.completeness|pct }}</div><div class="l">Повнота даних</div></div>
+</div>
+<div class="grid two" style="margin-top:12px">
+<div class="card"><h2>{{ rep.vehicle or 'Авто' }}</h2><dl>{% for k,v in rep.decoded.items() if v %}<dt>{{ k }}</dt><dd>{{ v }}</dd>{% endfor %}
+<dt>Виробник (WMI)</dt><dd>{{ rep.manufacturer or '—' }}</dd><dt>Контрольна цифра</dt><dd>{{ 'OK' if rep.valid_check_digit else 'НЕ збігається — перевірити VIN!' }}</dd>
+<dt>Джерела</dt><dd>{{ rep.sources|join(', ') }}</dd></dl></div>
+<div class="card"><h2>Висновки</h2><ul class="flags">{% for f in rep.flags %}<li><span class="pill {{ f.level }}">{{ f.code }}</span> {{ f.text }}</li>{% endfor %}</ul></div>
+</div>
+<div class="card" style="margin-top:12px"><h2>Хронологія</h2><div class="tw"><table class="tl">
+<tr><th>Дата</th><th>Подія</th><th class="r">Пробіг</th><th class="r">Ціна</th><th>Джерело</th><th>Деталі</th></tr>
+{% for e in rep.timeline|reverse %}<tr><td>{{ e.date }}</td><td>{{ e.type }}</td><td class="r">{{ e.odometer|num }}</td><td class="r">{{ e.price|money }}</td>
+<td>{{ e.source }} <span class="muted">({{ e.confidence }})</span></td><td class="muted">{% for k,v in e.detail.items() if v and k!='raw' %}{{ k }}: {{ v }}; {% endfor %}</td></tr>{% endfor %}
+</table></div></div>{% endif %}
+{% endblock %}

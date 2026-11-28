@@ -1,0 +1,18 @@
+{% extends "base.html" %}{% block body %}
+<h1>Ринок регіону</h1>
+<div class="card"><h2>Сегменти</h2><div class="tw"><table>
+<tr><th>Модель</th><th class="r">Всього</th><th class="r">Активні</th><th class="r">Продано*</th><th>Sell-through</th><th class="r">Днів до продажу</th><th class="r">Медіана</th><th class="r">Медіана продажу</th><th class="r">% зі знижкою</th><th class="r">Сер. знижка</th><th class="r">Приватні</th></tr>
+{% for s in segs %}<tr><td>{{ s.make }} {{ s.model }}</td><td class="r">{{ s.listings }}</td><td class="r">{{ s.active }}</td><td class="r">{{ s.sold_proxy }}</td>
+<td><div class="bar"><i style="width:{{ (s.sell_through*100)|round }}%"></i></div></td><td class="r">{{ s.avg_dom_sold }}</td><td class="r">{{ s.median_price|money }}</td>
+<td class="r">{{ s.median_sold_price|money }}</td><td class="r">{{ s.share_price_cut|pct }}</td><td class="r">{{ s.avg_cut_pct|pct }}</td><td class="r">{{ s.private_share|pct }}</td></tr>{% endfor %}
+</table></div></div>
+<div class="card" style="margin-top:12px"><h2>Що сталося з авто після аукціону</h2><p class="muted">Той самий VIN знайдено в роздрібних оголошеннях після торгів: хто перекупив, за скільки виставив, чи змінився тайтл.</p><div class="tw"><table>
+<tr><th>Авто</th><th>Аукціон</th><th>Пошкодж.</th><th class="r">Ціна на аукціоні</th><th>Виставив</th><th class="r">Перша ціна</th><th class="r">Остання</th><th class="r">Валовий спред</th><th class="r">Днів до виставлення</th><th>Тайтл</th><th>Статус</th></tr>
+{% for r in resurfaced %}<tr><td><a href="/vin?q={{ r.vin }}">{{ r.vehicle }}</a></td><td>{{ r.auction }} #{{ r.lot }}</td><td>{{ r.damage }}</td><td class="r">{{ r.auction_price|money }}</td>
+<td>{{ r.relisted_by }}</td><td class="r">{{ r.first_ask|money }}</td><td class="r">{{ r.last_ask|money }}</td><td class="r"><b>{{ r.gross_spread|money }}</b></td><td class="r">{{ r.days_auction_to_listing }}</td>
+<td>{% if r.title_changed and r.listing_title=='clean' and r.auction_title=='salvage' %}<span class="pill bad">{{ r.auction_title }}→{{ r.listing_title }} ?!</span>{% else %}{{ r.auction_title }}→{{ r.listing_title }}{% endif %}</td><td>{{ r.status }}</td></tr>{% endfor %}
+</table></div></div>
+<div class="card" style="margin-top:12px"><h2>Перевиставлені авто</h2><div class="tw"><table><tr><th>Авто</th><th class="r">Разів</th><th>Ціни</th><th>Продавці</th><th class="r">Днів</th></tr>
+{% for r in relisted %}<tr><td><a href="/vin?q={{ r.vin }}">{{ r.vehicle }}</a></td><td class="r">{{ r.appearances }}</td><td>{% for p in r.prices %}{{ p|money }} {% endfor %}</td><td>{{ r.sellers|join(' → ') }}</td><td class="r">{{ r.span_days }}</td></tr>{% endfor %}
+</table></div></div>
+{% endblock %}

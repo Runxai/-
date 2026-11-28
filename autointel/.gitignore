@@ -1,0 +1,6 @@
+.env
+data/*.db
+data/landings/
+__pycache__/
+.pytest_cache/
+*.pyc

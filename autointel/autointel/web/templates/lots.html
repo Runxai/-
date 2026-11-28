@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% import "_macros.html" as m %}{% block body %}
+<h1>Аукціони — найближчі торги</h1>
+<form class="row card" method="get">
+<select name="verdict"><option value="">Всі вердикти</option>{% for v in ['STRONG BUY','CONSIDER','WATCH','PASS'] %}<option {{ 'selected' if verdict==v }}>{{ v }}</option>{% endfor %}</select>
+<select name="make"><option value="">Всі марки</option>{% for mk in makes %}<option {{ 'selected' if make==mk }}>{{ mk }}</option>{% endfor %}</select>
+<select name="sort">{% for k,l in [('score','за скором'),('headroom','за запасом ставки'),('risk','за ризиком'),('date','за датою')] %}<option value="{{ k }}" {{ 'selected' if sort==k }}>{{ l }}</option>{% endfor %}</select>
+<button>Показати</button></form>
+<div class="card" style="margin-top:12px"><div class="tw"><table>{{ m.lothead() }}{% for l in rows %}{{ m.lotrow(l) }}{% endfor %}</table></div></div>
+{% endblock %}

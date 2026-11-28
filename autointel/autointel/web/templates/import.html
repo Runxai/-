@@ -1,0 +1,10 @@
+{% extends "base.html" %}{% block body %}
+<h1>Імпорт даних</h1>{% if msg %}<p class="pill good">{{ msg }}</p>{% endif %}
+<div class="grid two">
+<div class="card"><h2>Лоти аукціону (CSV)</h2><p class="muted">Експортуйте результати пошуку / watchlist з кабінету Copart, IAA або іншого аукціону і завантажте сюди. Колонки розпізнаються автоматично.</p>
+<form method="post" action="/import/lots" enctype="multipart/form-data" class="row"><select name="source">{% for s in ['copart','iaai','manheim','adesa','acv','other'] %}<option>{{ s }}</option>{% endfor %}</select>
+<input type="file" name="file" accept=".csv" required><button>Імпортувати</button></form></div>
+<div class="card"><h2>Оголошення текстом</h2><p class="muted">Вставте текст оголошення з Marketplace / Craigslist — Haiku розбере його на поля{% if not llm_on %} (потрібен ANTHROPIC_API_KEY){% endif %}.</p>
+<form method="post" action="/import/listing-text"><input name="url" placeholder="URL (необов'язково)" style="width:100%;margin-bottom:8px">
+<textarea name="text" rows="7" style="width:100%" required></textarea><button style="margin-top:8px">Розібрати й додати</button></form></div></div>
+{% endblock %}

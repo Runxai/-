@@ -1,0 +1,14 @@
+{% extends "base.html" %}{% block body %}
+<h1>Мої авто</h1>
+<div class="card"><div class="tw"><table><tr><th>VIN</th><th>Етап</th><th class="r">Купівля</th><th class="r">Собівартість</th><th class="r">Ціна продажу</th><th class="r">Продано</th><th class="r">Прибуток</th><th>Тайтл на мене</th><th></th></tr>
+{% for d in deals %}<tr><td><a href="/vin?q={{ d.vin }}">{{ d.vin }}</a></td><td>{{ d.stage }}</td><td class="r">{{ d.purchase_price|money }}</td><td class="r">{{ d.total_cost|money }}</td>
+<td class="r">{{ d.list_price|money }}</td><td class="r">{{ d.sale_price|money }}</td><td class="r"><b>{{ d.profit|money }}</b></td><td>{{ '✔' if d.titled_in_my_name else '✖' }}</td>
+<td>{% if d.stage in ('listed','repair') %}<form class="inline" method="post" action="/deals/{{ d.id }}/plan"><button class="ghost">План публікацій</button></form>{% endif %}</td></tr>{% endfor %}</table></div></div>
+<div class="grid two" style="margin-top:12px">
+<div class="card"><h2>Дії на сьогодні</h2><ul>{% for t in todo %}<li><b>{{ t.action }}</b> · {{ t.vin }} — {{ t.why }}</li>{% else %}<li class="muted">Нічого.</li>{% endfor %}</ul></div>
+<div class="card"><h2>Лендінги</h2><form method="post" action="/landings/build" class="row"><input name="phone" placeholder="Телефон для кнопки Call"><button>Згенерувати сайт</button></form>
+<p class="muted">Статичні сторінки в data/landings/ — з Open Graph і schema.org, готові для GitHub Pages / Netlify.</p></div></div>
+<div class="card" style="margin-top:12px"><h2>Публікації</h2><div class="tw"><table><tr><th>Коли</th><th>Канал</th><th>Статус</th><th>Заголовок</th><th>Генератор</th></tr>
+{% for p in posts %}<tr><td>{{ p.scheduled_at.strftime('%m-%d %H:%M') if p.scheduled_at }}</td><td>{{ p.channel }}</td><td><span class="pill {{ {'published':'good','failed':'bad','needs_manual':'warn'}.get(p.status,'info') }}">{{ p.status }}</span></td>
+<td>{{ p.content.get('title') }}</td><td class="muted">{{ p.content.get('generator') }}</td></tr>{% else %}<tr><td colspan="5" class="muted">Немає. Натисніть «План публікацій» біля авто.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

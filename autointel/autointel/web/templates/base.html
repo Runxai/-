@@ -1,0 +1,6 @@
+<!doctype html><html lang="uk"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoIntel</title><link rel="stylesheet" href="/static/app.css"></head><body>
+<header><b>🚗 AutoIntel</b>
+{% for k,l in [('overview','Огляд'),('lots','Аукціони'),('vin','VIN-історія'),('market','Ринок'),('alerts','Алерти'),('deals','Мої авто'),('compliance','Ліміти'),('import','Імпорт')] %}
+<a href="/{{ '' if k=='overview' else k }}" class="{{ 'on' if nav==k or (nav=='lot' and k=='lots') else '' }}">{{ l }}</a>{% endfor %}
+</header><main>{% block body %}{% endblock %}</main></body></html>

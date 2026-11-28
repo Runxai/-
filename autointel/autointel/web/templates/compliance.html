@@ -1,0 +1,12 @@
+{% extends "base.html" %}{% block body %}
+<h1>Ліміти та правила ({{ comp.state }})</h1>
+<div class="card"><p style="font-size:18px"><span class="pill {{ comp.level }}">{{ comp.sales_last_12mo }} / {{ comp.limit }}</span> продажів за останні 12 місяців</p>
+<p>{{ comp.advice }}</p>{% if comp.next_slot_frees_on %}<p>Наступний «слот» звільниться: <b>{{ comp.next_slot_frees_on }}</b></p>{% endif %}
+{% for i in comp.issues %}<p class="pill bad">{{ i }}</p>{% endfor %}</div>
+<div class="card" style="margin-top:12px"><h2>Пам'ятка</h2><ul>
+<li>Illinois: 5+ проданих авто за 12 місяців = дилерська діяльність, потрібна ліцензія (625 ILCS 5/5-102). Система рахує ліміт як 4 — перевірте з юристом.</li>
+<li>Кожне авто перед продажем — тайтл на ваше ім'я. Перепродаж на чужому/відкритому тайтлі (title jumping) незаконний.</li>
+<li>Rebuilt/salvage тайтл завжди розкривається в оголошенні — генератор текстів вставляє це автоматично.</li>
+<li>Покупка на аукціоні через акаунт партнера-дилера: оформлюйте як брокерську послугу письмово, щоб авто законно перейшло на вас.</li>
+</ul><p class="muted">Це не юридична консультація.</p></div>
+{% endblock %}

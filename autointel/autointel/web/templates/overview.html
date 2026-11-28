@@ -1,0 +1,19 @@
+{% extends "base.html" %}{% import "_macros.html" as m %}{% block body %}
+<h1>Огляд</h1>
+<div class="grid k">
+{% for v,l in [(kpi.upcoming,'Лотів на торгах'),(kpi.strong,'STRONG BUY'),(kpi.consider,'CONSIDER'),(kpi.alerts_24h,'Алертів за 24 год'),(kpi.listings,'Активних оголошень у регіоні'),(kpi.vins,'VIN в базі історії'),(kpi.listed,'Моїх авто в продажу'),(kpi.profit_12m|money,'Прибуток (продані)')] %}
+<div class="card kpi"><div class="v">{{ v }}</div><div class="l">{{ l }}</div></div>{% endfor %}
+</div>
+<div class="grid two" style="margin-top:12px">
+<div class="card"><h2>Ліміт продажів без ліцензії ({{ comp.state }})</h2>
+<p><span class="pill {{ comp.level }}">{{ comp.sales_last_12mo }} / {{ comp.limit }}</span> за 12 міс. · залишилось {{ comp.remaining }}</p>
+<p class="muted">{{ comp.advice }}</p>{% for i in comp.issues %}<p class="pill bad">{{ i }}</p>{% endfor %}</div>
+<div class="card"><h2>Що зробити сьогодні</h2>{% if todo %}<ul>{% for t in todo %}<li><b>{{ t.action }}</b> · {{ t.vin }} — {{ t.why }}</li>{% endfor %}</ul>{% else %}<p class="muted">Нічого термінового.</p>{% endif %}</div>
+</div>
+<div class="card" style="margin-top:12px"><h2>Топ можливостей на аукціонах</h2><div class="tw"><table>{{ m.lothead() }}{% for l in top %}{{ m.lotrow(l) }}{% endfor %}</table></div></div>
+<div class="card" style="margin-top:12px"><h2>Найліквідніші моделі в регіоні</h2><div class="tw"><table>
+<tr><th>Модель</th><th class="r">Оголошень</th><th class="r">Продано*</th><th>Sell-through</th><th class="r">Сер. днів до продажу</th><th class="r">Медіана ціни продажу</th></tr>
+{% for s in segs %}<tr><td>{{ s.make }} {{ s.model }}</td><td class="r">{{ s.listings }}</td><td class="r">{{ s.sold_proxy }}</td>
+<td><div class="bar"><i style="width:{{ (s.sell_through*100)|round }}%"></i></div></td><td class="r">{{ s.avg_dom_sold }}</td><td class="r">{{ s.median_sold_price|money }}</td></tr>{% endfor %}
+</table></div><p class="muted">* «продано» = оголошення зникло з ринку; останню ціну беремо як оцінку ціни угоди.</p></div>
+{% endblock %}

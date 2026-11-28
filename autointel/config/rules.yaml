@@ -1,0 +1,111 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Business rules. Everything the scoring engine "knows" lives here so you can
+# tune it without touching code. Numbers marked (approx) MUST be checked against
+# the current fee schedule of each auction / your broker agreement.
+# ─────────────────────────────────────────────────────────────────────────────
+
+target_margin_pct: 0.18        # minimal desired net margin on total cost
+min_profit_usd: 1500           # never bid if expected profit is below this
+risk_buffer_pct: 0.07          # extra reserve on repair estimate for hidden damage
+holding_cost_per_day: 18       # insurance + parking + capital cost
+default_days_to_sell: 30
+
+# Auction buyer fees (approx) — tiered by hammer price. Format: [upper_bound, fee]
+auction_fees:
+  copart:
+    tiers: [[100, 25], [500, 190], [1000, 290], [1500, 390], [2000, 450], [3000, 560], [4000, 660],
+            [5000, 760], [7500, 910], [10000, 1060], [15000, 1260], [9999999, 0.09]]   # last: % of price
+    fixed: {gate: 95, virtual_bid: 125, environmental: 15}
+  iaai:
+    tiers: [[100, 25], [500, 180], [1000, 280], [1500, 380], [2000, 440], [3000, 550], [4000, 650],
+            [5000, 750], [7500, 900], [10000, 1050], [15000, 1250], [9999999, 0.09]]
+    fixed: {service: 95, internet_bid: 120, environmental: 15}
+  manheim:
+    tiers: [[1000, 200], [5000, 350], [10000, 450], [20000, 550], [9999999, 650]]
+    fixed: {}
+  default:
+    tiers: [[9999999, 0.10]]
+    fixed: {}
+
+broker_fee: 350                # what your partner dealer charges per car (edit!)
+transport_per_mile: 1.1
+transport_min: 150
+title_registration: 350        # IL title + plates + doc fees (approx)
+rebuilt_inspection: 300        # IL salvage→rebuilt inspection & paperwork (approx)
+# In Illinois only a LICENSED rebuilder may take salvage → rebuilt. Without a license
+# the rebuild goes through a partner rebuilder (their fee below) — or buy clean titles.
+rebuild_via_partner: true
+rebuild_partner_fee: 800
+recon_default: 400             # detailing, fluids, small parts
+
+# Retail value multipliers relative to clean-title retail comps
+title_value_factor:
+  clean: 1.00
+  rebuilt: 0.75
+  salvage: 0.55                # selling as-is with salvage title
+  parts_only: 0.25
+  cod: 0.15
+
+# Risk scoring (0 = safe, 100 = avoid). Points are additive, capped at 100.
+risk_points:
+  loss_type: {flood: 45, fire: 50, vandalism: 10, hail: 8, theft: 15, collision: 10, mechanical: 20, other: 15}
+  damage: {all_over: 35, undercarriage: 30, frame_damage: 40, burn: 50, water_flood: 45, mechanical: 20,
+           electrical: 25, front_end: 12, rear_end: 8, side: 8, minor_dent_scratches: 2, rollover: 45,
+           top_roof: 25, normal_wear: 0, hail: 6, vandalism: 8, suspension: 15, biohazard: 30}
+  run_drive: {run_and_drive: 0, starts: 12, stationary: 25, unknown: 15}
+  no_keys: 8
+  airbags_deployed: 15
+  odometer_brand: {actual: 0, exempt: 10, not_actual: 35, exceeds: 20}
+  title: {clean: 0, rebuilt: 10, salvage: 12, parts_only: 40, cod: 60}
+  high_repair_ratio: 20        # repair_estimate / acv > 0.6
+  problem_model: 15
+  open_recalls_each: 2
+  odometer_rollback_suspect: 40
+  title_wash_suspect: 40
+
+# Models with widely-reported expensive failures (edit to your experience).
+problem_models:
+  - {make: NISSAN, models: [ROGUE, ALTIMA, SENTRA, PATHFINDER, MURANO], years: [2013, 2020], note: "CVT failures"}
+  - {make: FORD, models: [FOCUS, FIESTA], years: [2012, 2018], note: "PowerShift DCT"}
+  - {make: FORD, models: [ESCAPE, FUSION], years: [2013, 2019], note: "1.5/1.6 EcoBoost coolant intrusion"}
+  - {make: HYUNDAI, models: [SONATA, SANTA FE, TUCSON], years: [2011, 2019], note: "Theta II engine"}
+  - {make: KIA, models: [OPTIMA, SORENTO, SPORTAGE], years: [2011, 2019], note: "Theta II engine; theft-prone w/o immobilizer"}
+  - {make: JEEP, models: [CHEROKEE], years: [2014, 2017], note: "9-speed transmission"}
+  - {make: CHEVROLET, models: [CRUZE], years: [2011, 2016], note: "Coolant/turbo issues"}
+  - {make: BMW, models: [X5, 535I, 335I], years: [2007, 2013], note: "N54/N63 reliability"}
+
+# Maintenance logic used by the history engine
+service:
+  oil_interval_mi: 7500
+  overdue_factor: 2.0          # > 2× interval since last record = "service gap"
+  major_milestones_mi: [60000, 90000, 100000, 120000, 150000]
+
+# Liquidity: how fast a segment sells in your region (overridden by real data when available)
+liquidity_defaults:
+  TOYOTA: 0.9
+  HONDA: 0.9
+  LEXUS: 0.85
+  SUBARU: 0.8
+  FORD: 0.75
+  CHEVROLET: 0.72
+  TESLA: 0.7
+  JEEP: 0.65
+  NISSAN: 0.6
+  BMW: 0.55
+  MERCEDES-BENZ: 0.55
+  _default: 0.6
+
+# Compliance. Illinois: selling 5+ vehicles within 12 months requires a dealer
+# license (625 ILCS 5/5-102). VERIFY with a lawyer for your exact situation.
+compliance:
+  state: IL
+  max_sales_per_12mo_without_license: 4
+  warn_at: 3
+  require_title_in_my_name: true   # "title jumping" (reselling on an open title) is illegal
+
+# Remarketing cadence
+marketing:
+  refresh_after_days: 7           # re-post/refresh stale listing
+  price_drop_after_days: 14
+  price_drop_pct: 0.03
+  best_post_hours_local: [7, 12, 18, 20]   # general guidance, verify with your own analytics
