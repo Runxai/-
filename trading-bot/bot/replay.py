@@ -12,9 +12,18 @@ from .data import download_klines
 
 
 class ReplayExchange:
-    def __init__(self, data: dict[str, pd.DataFrame]):
+    def __init__(self, data: dict[str, pd.DataFrame], funding: dict[str, pd.Series] | None = None):
         self.data = data
+        self.funding = funding or {}
         self.now = None   # pd.Timestamp of the last CLOSED minute
+
+    def fetch_funding_rate_history(self, symbol, since=None, limit=1000):
+        f = self.funding.get(symbol)
+        if f is None:
+            raise Exception("no funding for " + symbol)
+        lo = pd.Timestamp(since, unit="ms", tz="UTC") if since else f.index[0]
+        f = f.loc[lo: self.now].iloc[-limit:]
+        return [{"timestamp": int(t.timestamp() * 1000), "fundingRate": float(v)} for t, v in f.items()]
 
     def milliseconds(self):
         return int(self.now.timestamp() * 1000) + 65_000   # 5s after the candle closed
@@ -32,7 +41,12 @@ def run_replay(cfg: dict, symbols: dict[str, str], start: str, end: str, equity:
     warm = pd.Timestamp(start, tz="UTC") - pd.Timedelta(minutes=max(cfg["history_minutes"], live.required_minutes(cfg)) + 10)
     data = {cs: download_klines(a, "1m", warm.strftime("%Y-%m-%d"), end, market=(market_of or {}).get(a, "futures"))
             for cs, a in symbols.items()}
-    ex = ReplayExchange(data)
+    from .data import download_funding
+    fund = {}
+    for cs, a in symbols.items():
+        if cs in (cfg.get("funding_filter") or {}).get("symbols", []):
+            fund[cs] = download_funding(a, (warm - pd.Timedelta("60D")).strftime("%Y-%m-%d"))
+    ex = ReplayExchange(data, fund)
     t0 = pd.Timestamp(start, tz="UTC")
     ex.now = t0 - pd.Timedelta("1min")
     orig = (live.make_public_exchange, live.fetch_history)

@@ -38,6 +38,10 @@ def signals(df: pd.DataFrame, reg: pd.DataFrame, p: dict, rp: dict) -> pd.DataFr
     raw = pd.Series(np.where(up, 1, np.where(dn, -1, 0)), index=hb.index)
     if p.get("long_only"):
         raw = raw.clip(lower=0)
+    fz = p.get("funding_filter_z")
+    if fz and "funding_z" in df:      # don't trade against extreme funding (bot/funding.py)
+        fzz = df["funding_z"].reindex(hb.index + pd.Timedelta(tf) - pd.Timedelta("1min")).to_numpy()
+        raw = raw.where(~((raw == 1) & ~(fzz < fz)) & ~((raw == -1) & ~(fzz > -fz)), 0)
     a = ta.atr(hb, 14)
     shift = pd.Timedelta(tf) - pd.Timedelta("1min")
     close_ts = hb.index + shift                       # 1m bar on which each HTF bar is known

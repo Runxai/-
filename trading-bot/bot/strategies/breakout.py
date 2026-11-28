@@ -73,8 +73,8 @@ def apply_filters(df: pd.DataFrame, side: pd.Series, p: dict) -> pd.Series:
     z = p.get("positioning_z")
     if z:
         for col in ("funding_z", "crowd_ls_z"):
-            if col in df:
-                side = side.where(~((side == 1) & (df[col] > z)) & ~((side == -1) & (df[col] < -z)), 0)
+            if col in df:   # long only if z < +thr, short only if z > -thr; NaN (no data) blocks
+                side = side.where(~((side == 1) & ~(df[col] < z)) & ~((side == -1) & ~(df[col] > -z)), 0)
     hrs = p.get("hours")
     if hrs:
         side = side.where(df.index.hour.isin(hrs), 0)

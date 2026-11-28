@@ -84,7 +84,8 @@ DEFAULTS: dict = {
         "structure_tf": "1D",
         "swings": 2,
         "channel_filter": True,      # only in the direction of the 1D regression channel (+ every year 2020-26)
-        "positioning_z": None,       # e.g. 1.5 -> contrarian funding / crowd long-short filter
+        "positioning_z": 1.0,        # funding filter: no longs if funding z>=1, no shorts if z<=-1
+                                     # (active only where a funding_z column exists: BTC, see bot/funding.py)
         "hours": None,               # e.g. [7,8,...,20] UTC
     },
 
@@ -102,7 +103,11 @@ DEFAULTS: dict = {
     "ensemble": {                    # Donchian ensemble (Zarattini et al. 2025), exit on signal
         "tf": "4h", "lookbacks": [10, 20, 40, 80, 160], "thr": 0.6,
         "exit_mode": "signal", "exit_level": 0.0, "sl_atr": 2.0, "max_bars": 10**7,
+        "funding_filter_z": 1.0,     # same funding filter as breakout (needs funding_z column)
     },
+
+    # symbols whose funding history is attached as `funding_z` (live: fetched from Binance)
+    "funding_filter": {"enabled": True, "symbols": ["BTC/USDT:USDT", "BTC/USDC:USDC"]},
 
     "rsi2": {                        # second strategy: buy dips / sell rips in the 4h trend
         "tf": "4h", "sl_atr": 2.0, "tp_r": 3.0, "max_bars": 20000,
@@ -137,7 +142,7 @@ DEFAULTS: dict = {
     "exits": {},
 
     # aggressive sleeve (bot/sleeve.py): extra size on the same tested signals, house-money banking
-    "sleeve": {"enabled": False, "base": 100.0, "risk": 0.10, "bank_at": 2.0, "bank_share": 0.5,
+    "sleeve": {"enabled": False, "base": 100.0, "risk": 0.05, "bank_at": 2.0, "bank_share": 0.5,
                "refill_below": 0.3, "max_refills": 2, "strategies": []},
 
     "events_file": "events.yaml",    # macro events (UTC) -> no new entries around them

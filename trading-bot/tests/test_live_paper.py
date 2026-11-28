@@ -36,6 +36,7 @@ def test_paper_loop_runs_and_trades(tmp_path, monkeypatch):
     cfg.update(state_dir=str(tmp_path / "s"), log_dir=str(tmp_path / "l"), history_minutes=15000)
     cfg["breakout"].update(tf="1h", channel_filter=False, min_score=0.0)  # more signals on synthetic data
     cfg["sleeve"].update(enabled=True, base=50.0, risk=0.10)
+    cfg["funding_filter"]["enabled"] = False    # fake exchange has no funding history (it would block)
     tr = live.Trader(cfg, paper_equity=300)
     opened = 0
     for t in range(15000, len(df)):

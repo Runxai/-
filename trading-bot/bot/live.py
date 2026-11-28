@@ -243,6 +243,25 @@ class Trader:
                 rep["month"], rep["month_eq"] = today[:7], eq
         self._report = rep
 
+    def _with_funding(self, s: str, buf: pd.DataFrame) -> pd.DataFrame:
+        """Attach `funding_z` (30-day z-score of the symbol's funding rate) for the funding filter.
+        If funding cannot be fetched, the filter BLOCKS entries on that symbol (NaN = block)."""
+        ff = self.cfg.get("funding_filter") or {}
+        if not ff.get("enabled") or s not in ff.get("symbols", []):
+            return buf
+        from .funding import attach, from_ccxt
+        try:
+            since = self.public.milliseconds() - 45 * 86_400_000
+            fund = from_ccxt(self.public.fetch_funding_rate_history(s, since=since, limit=1000))
+        except Exception as e:
+            log.warning("%s: funding history unavailable (%s) - entries blocked this bar", s, e)
+            fund = pd.Series(dtype=float)
+        if fund.empty:
+            out = buf.copy()
+            out["funding_z"] = float("nan")
+            return out
+        return attach(buf, fund)
+
     def _is_boundary(self, s: str, t: pd.Timestamp) -> bool:
         return int((t + pd.Timedelta("1min")).timestamp() // 60) % self.sig_every[s] == 0
 
@@ -268,7 +287,7 @@ class Trader:
         boundaries = [t for t in new.index if self._is_boundary(s, t)]
         sig = None
         if boundaries:
-            buf = self._full(s)
+            buf = self._with_funding(s, self._full(s))
             _, sig = build_signals(buf, cfg)
 
         # 1) position closed on the exchange by its own SL/TP

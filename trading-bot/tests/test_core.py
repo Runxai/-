@@ -185,3 +185,22 @@ def test_sleeve_banks_profit_and_refills():
     s2 = Sleeve(base=100, bank=200)
     s2.on_trade(-80)                     # 20 -> refilled to 100
     assert s2.balance == 100 and s2.bank == pytest.approx(120) and s2.refills == 1
+
+
+def test_funding_filter_blocks_trades_against_extreme_funding():
+    from bot.funding import attach
+    from bot.strategies.engine import build_signals
+    cfg = load_config()
+    cfg["strategies"] = ["breakout"]
+    cfg["breakout"].update(channel_filter=False, tf="1h")
+    df = _bars(20000, seed=3)
+    _, base = build_signals(df, cfg)
+    idx = pd.date_range(df.index[0] - pd.Timedelta("40D"), df.index[-1], freq="8h")
+    hot = pd.Series(0.0001, index=idx)
+    hot.iloc[-10:] = 0.01                  # funding explodes at the end -> z >> 1
+    _, filt = build_signals(attach(df, hot), cfg)
+    late = filt.index >= hot.index[-10]
+    assert (filt.loc[late, "side"] == 1).sum() == 0              # no longs while longs pay extreme funding
+    nan = attach(df, pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC")))
+    _, blocked = build_signals(nan, cfg)
+    assert (blocked["side"] != 0).sum() == 0 or (base["side"] != 0).sum() == 0   # NaN funding blocks
