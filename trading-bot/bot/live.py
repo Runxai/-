@@ -52,11 +52,13 @@ def required_minutes(cfg: dict) -> int:
 
 
 class Notifier:
-    def __init__(self, tg: dict):
+    def __init__(self, tg: dict, name: str = ""):
         self.ok = bool(tg.get("enabled") and tg.get("token") and tg.get("chat_id"))
         self.tg = tg
+        self.prefix = f"[{name}] " if name else ""
 
     def send(self, text: str):
+        text = self.prefix + text
         log.info(text)
         if not self.ok:
             return
@@ -139,7 +141,7 @@ class Trader:
         self.symbols: list[str] = cfg.get("symbols") or [cfg["symbol"]]
         self.state_file = Path(cfg["state_dir"]) / f"state_{cfg['mode']}.json"
         self.state_file.parent.mkdir(parents=True, exist_ok=True)
-        self.notify = Notifier(cfg["telegram"])
+        self.notify = Notifier(cfg["telegram"], cfg.get("name", ""))
         self.public = make_public_exchange()
         if cfg["mode"] == "paper":
             self.broker = PaperBroker(paper_equity, self.rp)

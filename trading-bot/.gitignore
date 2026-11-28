@@ -6,3 +6,6 @@ config.yaml
 state/
 logs/
 reports/
+.env.main
+.env.turbo
+.env.lottery

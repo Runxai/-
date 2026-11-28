@@ -1,0 +1,62 @@
+# ACCOUNT 3 - LOTTERY $100, MAXIMUM risk: 25% of the balance per trade, everything reinvested,
+# nothing set aside, only on GREEN market. Real path 2022-25, 3-6 months: typical result BELOW $100,
+# ~1 in 4 starts doubled, ~1 in 10 made x5, best x16-x44, 5-9% lost all. Money you can lose entirely.
+# Binance account/sub-account #3 with ONLY $100, env file .env.lottery
+name: LOTTERY
+state_dir: state/lottery
+log_dir: logs/lottery
+# Copy to config.yaml. Only values you want to change are needed; defaults are in bot/config.py.
+mode: paper                 # paper -> testnet -> live. Never skip a step.
+symbol: BTC/USDT:USDT
+# Best tested combination (2022-26): breakout 4h + Donchian ENSEMBLE, each on BTC and gold.
+#   1% risk: +44%/yr, max drawdown -20%, worst 12 months -9%  (2% risk: +84%/yr, -36%)
+# Each strategy needs its OWN contract (one position per contract on Binance):
+#   BTC/USDT -> breakout   BTC/USDC -> ensemble   PAXG/USDT -> breakout   XAU/USDT -> ensemble
+# USDC contract needs Binance "Multi-Assets Mode" (then margin is cross - set below).
+# If XAU/USDT is unavailable for you, remove it (preflight tells you).
+# Adding many altcoins made results WORSE (correlated bets), see docs/RESEARCH.md.
+symbols: [BTC/USDT:USDT, BTC/USDC:USDC, PAXG/USDT:USDT, XAU/USDT:USDT]
+strategies: [breakout]
+symbol_overrides:
+  BTC/USDC:USDC:
+    strategies: [ensemble]
+  XAU/USDT:USDT:
+    strategies: [ensemble]
+
+breakout:
+  tf: 4h
+  lookback: 20
+  sl_atr: 2.0
+  tp_r: 3.0
+  min_score: 0.0
+  max_bars: 20000
+  channel_filter: true      # trade only in the direction of the daily regression channel
+
+risk:
+  risk_per_trade: 0.015     # $ lost at stop, % of equity. 1% calm, 1.5% balanced, 2% aggressive.
+                            # With $300 use 0.02: BTC min order is $100, smaller risk -> rejected trades.
+  margin_mode: cross        # required by Multi-Assets Mode (USDC contract)
+  max_leverage: 20          # actual leverage is computed per trade (stop distance + liq buffer)
+  daily_loss_limit: 0.6
+  max_drawdown: 0.95        # turbo/lottery: the whole sleeve is at risk by design
+  max_trades_per_day: 4
+  max_open_positions: 4
+  max_same_direction: 4
+  max_total_risk: 0.06
+
+sleeve:
+  enabled: true
+  only: true
+  base: 100
+  risk: 0.25
+  bank_at: 1000000
+  bank_share: 0.0
+  max_refills: 0
+  gate: {enabled: true, max_vol_rank: 0.33, max_move30: 0.15}
+
+funding_filter:
+  enabled: true
+  symbols: [BTC/USDT:USDT, BTC/USDC:USDC]
+
+telegram:
+  enabled: true             # token/chat in this account's .env file

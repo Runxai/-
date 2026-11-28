@@ -1,17 +1,40 @@
+# Three independent bots = three Binance accounts/sub-accounts (one balance each, so the risks never mix).
+# Each has its own API key + Telegram bot in its env file. Start only what you use:
+#   docker compose up -d --build main            (or: main turbo lottery)
+x-bot: &bot
+  build: .
+  restart: unless-stopped                      # auto-restart after crash / reboot
+  volumes:
+    - ./configs:/app/configs:ro
+    - ./events.yaml:/app/events.yaml:ro
+    - ./state:/app/state                       # positions & risk counters survive restarts
+    - ./logs:/app/logs
+  logging: {driver: json-file, options: {max-size: "10m", max-file: "5"}}
+
 services:
-  bot:
-    build: .
-    restart: unless-stopped          # auto-restart after crash / reboot
-    env_file: .env                   # BINANCE_API_KEY, BINANCE_API_SECRET, TELEGRAM_*
-    volumes:
-      - ./config.yaml:/app/config.yaml:ro
-      - ./events.yaml:/app/events.yaml:ro
-      - ./state:/app/state           # positions, risk counters survive restarts
-      - ./logs:/app/logs
-    logging:
-      driver: json-file
-      options: {max-size: "10m", max-file: "5"}
-  autoheal:                          # restarts the bot if the heartbeat goes stale (hung loop)
+  main:
+    <<: *bot
+    env_file: .env.main
+    command: ["python", "main.py", "run", "--config", "configs/main.yaml"]
+    healthcheck: &hc
+      test: ["CMD", "python", "-c", "import pathlib,time,sys,os; f=pathlib.Path(os.environ.get('HB','state/main/heartbeat')); sys.exit(0 if f.exists() and time.time()-f.stat().st_mtime<300 else 1)"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+    environment: [HB=state/main/heartbeat]
+  turbo:
+    <<: *bot
+    env_file: .env.turbo
+    command: ["python", "main.py", "run", "--config", "configs/turbo200.yaml"]
+    healthcheck: *hc
+    environment: [HB=state/turbo/heartbeat]
+  lottery:
+    <<: *bot
+    env_file: .env.lottery
+    command: ["python", "main.py", "run", "--config", "configs/lottery100.yaml"]
+    healthcheck: *hc
+    environment: [HB=state/lottery/heartbeat]
+  autoheal:                                    # restarts a bot whose heartbeat went stale (hung loop)
     image: willfarrell/autoheal:1.2.0
     restart: unless-stopped
     environment: [AUTOHEAL_CONTAINER_LABEL=all]
