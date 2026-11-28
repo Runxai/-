@@ -44,6 +44,12 @@ sleeve:
   enabled: false
   base: 200                 # $ for the sleeve (on top of the main capital)
   risk: 0.05                # 5% of the sleeve per trade (max sensible: 0.10)
+  bank_at: 2.0              # when the sleeve doubles...
+  bank_share: 0.5           # ...move half of the profit to the bank
+  max_refills: 2
+# TURBO preset ("помножив - забрав - почав знову"), real path 2022-25, $300 for 12 months:
+#   median $1054 (x3.5), 26% of starts ended below $300, 2% lost ~all. 20-30% risk was WORSE.
+#   sleeve: {enabled: true, base: 300, risk: 0.10, bank_at: 2.0, bank_share: 1.0, max_refills: 1}
 
 # Funding filter (adopted): no BTC longs when funding is extremely high, no shorts when extremely low.
 funding_filter:

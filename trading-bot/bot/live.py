@@ -66,6 +66,29 @@ class Notifier:
         except Exception as e:
             log.warning("telegram: %s", e)
 
+    def commands(self) -> list[str]:
+        """New messages from YOUR chat only (Telegram getUpdates). Anyone else is ignored."""
+        if not self.ok:
+            return []
+        try:
+            r = requests.get(f"https://api.telegram.org/bot{self.tg['token']}/getUpdates",
+                             params={"offset": getattr(self, "_offset", 0), "timeout": 0}, timeout=10).json()
+        except Exception as e:
+            log.warning("telegram poll: %s", e)
+            return []
+        out = []
+        for u in r.get("result", []):
+            self._offset = u["update_id"] + 1
+            m = u.get("message") or {}
+            if str((m.get("chat") or {}).get("id")) == str(self.tg["chat_id"]) and m.get("text"):
+                out.append(m["text"].strip())
+        return out
+
+
+HELP = ("/status - рахунок і позиції\n/pause - без нових входів\n/resume - знову торгувати\n"
+        "/close SYMBOL - закрити позицію (напр. /close BTC/USDT:USDT)\n/closeall - закрити все\n"
+        "/risk 0.02 - ризик на угоду\n/sleeve - стан агресивного гаманця")
+
 
 def load_events(path: str) -> list[pd.Timestamp]:
     """Scheduled macro events (CPI, FOMC, NFP...) in UTC, one per line in a YAML list."""
@@ -132,6 +155,7 @@ class Trader:
             self.notify.send("WARNING: no macro events loaded (events.yaml missing/empty) - news blackout is OFF")
         self.last_bar: dict[str, pd.Timestamp] = {}
         self.processed: dict[str, pd.Timestamp] = {}
+        self.paused = False
         self._alerted: set[str] = set()
         # strategies on 4h bars only produce signals when a 4h bar closes -> the CPU-heavy signal
         # rebuild runs only then (per symbol, incl. per-symbol strategy overrides).
@@ -161,6 +185,7 @@ class Trader:
         self.health.disabled = set(st.get("health_disabled", []))
         self.broker.pos = {s: Position(**p) for s, p in (st.get("positions") or {}).items()}
         self.processed = {s: pd.Timestamp(t) for s, t in (st.get("processed") or {}).items()}
+        self.paused = bool(st.get("paused", False))
         if self.sleeve is not None and st.get("sleeve"):
             self.sleeve = Sleeve.from_cfg(self.cfg["sleeve"], st["sleeve"])
         if isinstance(self.broker, PaperBroker):
@@ -169,7 +194,7 @@ class Trader:
     def _save_state(self):
         st = {"risk": self.risk.to_dict(), "positions": {s: asdict(p) for s, p in self.broker.pos.items()},
               "health_r": self.health.r, "health_disabled": sorted(self.health.disabled),
-              "processed": {s: str(t) for s, t in self.processed.items()},
+              "processed": {s: str(t) for s, t in self.processed.items()}, "paused": self.paused,
               "sleeve": self.sleeve.to_dict() if self.sleeve is not None else None}
         if isinstance(self.broker, PaperBroker):
             st["paper_cash"] = self.broker.cash
@@ -208,7 +233,54 @@ class Trader:
             self.tail[s] = None
         return self.buf[s]
 
+    def _handle_commands(self):
+        """Manual control from the phone: watch, pause, close, change risk - decisions stay yours."""
+        if time.time() - getattr(self, "_last_poll", 0) < 20:
+            return
+        self._last_poll = time.time()
+        for text in self.notify.commands():
+            cmd, *args = text.split()
+            cmd = cmd.lower().split("@")[0]
+            try:
+                if cmd == "/status":
+                    pos = "\n".join(f"{s} {'LONG' if p.side == 1 else 'SHORT'} {p.qty} @ {p.entry:.2f} SL {p.sl:.2f} "
+                                    f"[{p.strategy}]" for s, p in self.broker.pos.items()) or "позицій немає"
+                    self.notify.send(f"equity ${self.broker.equity():.2f} | paused={self.paused} | "
+                                     f"risk {self.rp['risk_per_trade']:.1%}\n{pos}")
+                elif cmd == "/pause":
+                    self.paused = True
+                    self.notify.send("пауза: нових входів не буде, відкриті позиції зі стопами на біржі")
+                elif cmd == "/resume":
+                    self.paused = False
+                    self.notify.send("торгівлю відновлено")
+                elif cmd in ("/close", "/closeall"):
+                    targets = list(self.broker.pos) if cmd == "/closeall" else [a for a in args if a in self.broker.pos]
+                    if not targets:
+                        self.notify.send("немає такої позиції. Відкриті: " + ", ".join(self.broker.pos) or "-")
+                    for s in targets:
+                        pos = self.broker.pos[s]
+                        px = float(self.buf[s]["close"].iloc[-1])
+                        pnl = self.broker.close(s, px, "manual")
+                        self._on_closed(s, pos, px, pnl, "manual close", self.last_bar.get(s, pd.Timestamp.now(tz="UTC")))
+                elif cmd == "/risk" and args:
+                    v = float(args[0])
+                    if not 0.001 <= v <= 0.10:
+                        raise ValueError("ризик має бути від 0.001 до 0.10")
+                    self.rp["risk_per_trade"] = v
+                    self.notify.send(f"ризик на угоду тепер {v:.1%} (до перезапуску; назавжди - у config.yaml)")
+                elif cmd == "/sleeve":
+                    self.notify.send(self.sleeve.status() if self.sleeve else "агресивний гаманець вимкнено")
+                else:
+                    self.notify.send(HELP)
+            except Exception as e:
+                self.notify.send(f"помилка команди {text}: {e}")
+        self._save_state()
+
     def step(self):
+        try:
+            self._handle_commands()
+        except Exception as e:
+            log.warning("commands: %s", e)
         for s in self.symbols:
             try:
                 self._update_bars(s)
@@ -348,6 +420,8 @@ class Trader:
     def _consider_entry(self, s, cfg, row, price, equity, now):
         key = f"{s}:{row['strategy']}"
         ok, why = self.risk.can_trade(now, equity)
+        if ok and self.paused:
+            ok, why = False, "paused from Telegram"
         if ok and key in self.health.disabled:
             ok, why = False, "disabled by health monitor"
         if ok and self._near_event(now):

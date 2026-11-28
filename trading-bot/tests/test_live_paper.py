@@ -53,3 +53,27 @@ def test_paper_loop_runs_and_trades(tmp_path, monkeypatch):
     import pandas as pd
     j = pd.read_csv(tmp_path / "l" / "trades_paper.csv")
     assert len(j) > 0
+
+
+def test_telegram_commands_pause_and_close(tmp_path, monkeypatch):
+    df = _bars(30000, seed=3)
+    ex = FakeEx(df)
+    ex.t = 25000
+    monkeypatch.setattr(live, "make_public_exchange", lambda: ex)
+    monkeypatch.setattr(live, "fetch_history", lambda e, s, m: e.fetch_ohlcv(s, "1m", since=0, limit=10**9))
+    cfg = load_config()
+    cfg.update(state_dir=str(tmp_path / "s"), log_dir=str(tmp_path / "l"))
+    cfg["funding_filter"]["enabled"] = False
+    tr = live.Trader(cfg, paper_equity=300)
+    sent, inbox = [], ["/pause"]
+    monkeypatch.setattr(tr.notify, "send", lambda t: sent.append(t))
+    monkeypatch.setattr(tr.notify, "commands", lambda: [inbox.pop(0)] if inbox else [])
+    tr._handle_commands()
+    assert tr.paused and any("пауза" in t for t in sent)
+    from bot.exchange import Position
+    s = cfg["symbol"]
+    tr.broker.open(Position(1, 0.001, 0, 1.0, 10**7, str(df.index[25000]), "breakout", 100, 5, 3.0, s), float(df.close.iloc[25000]))
+    inbox.append(f"/close {s}")
+    tr._last_poll = 0
+    tr._handle_commands()
+    assert s not in tr.broker.pos and any("manual close" in t for t in sent)
