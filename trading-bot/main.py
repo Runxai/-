@@ -12,6 +12,7 @@
   python main.py levels     --symbol BTCUSDT  # chart with S/R levels and trendlines -> reports/
   python main.py events                       # write upcoming macro events to events.yaml
   python main.py forecasters --file calls.csv  # is a signal channel / guru better than a coin flip?
+  python main.py calc --equity 300 --notional 1500 --leverage 75 --margin-mode cross --stop 0.03 --tp 0.09
   python main.py status                       # current multi-timeframe regime (needs Binance API)
   python main.py run        --mode paper      # 24/7 loop: paper | testnet | live
 """
@@ -40,7 +41,7 @@ def _setup_logging(cfg):
 def main():
     ap = argparse.ArgumentParser(description="Binance USDT-M futures bot")
     ap.add_argument("command", choices=["download", "backtest", "research", "compare", "scan", "montecarlo",
-                                       "portfolio", "news", "levels", "events", "forecasters", "status", "run"])
+                                       "portfolio", "news", "levels", "events", "forecasters", "calc", "status", "run"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--start", default="2025-06-01")
@@ -52,6 +53,11 @@ def main():
     ap.add_argument("--mode", default=None, choices=["paper", "testnet", "live"])
     ap.add_argument("--live", action="store_true", help="scan: use live Binance API instead of archive")
     ap.add_argument("--target", type=float, default=30_000.0)
+    ap.add_argument("--notional", type=float, default=None, help="calc: position size in $")
+    ap.add_argument("--leverage", type=float, default=20)
+    ap.add_argument("--margin-mode", default="cross", choices=["cross", "isolated"])
+    ap.add_argument("--stop", type=float, default=None, help="calc: stop distance, e.g. 0.03 = 3%%")
+    ap.add_argument("--tp", type=float, default=None, help="calc: target distance")
     ap.add_argument("--file", default="events_data/forecasts_example.csv")
     ap.add_argument("--symbols", default="BTCUSDT,ETHUSDT,SOLUSDT", help="portfolio: comma separated")
     a = ap.parse_args()
@@ -159,6 +165,13 @@ def main():
         prices = {s: download_klines(s, "1m", start) for s in calls.symbol.unique()}
         summary, _ = score_calls(calls, prices)
         print(summary.round(3).to_string(index=False))
+
+    elif a.command == "calc":
+        from bot.risk import leverage_calc
+        notional = a.notional or a.equity * a.leverage
+        r = leverage_calc(a.equity, notional, a.leverage, a.margin_mode, a.stop, a.tp)
+        for k, v in r.items():
+            print(f"  {k:26s} {v:,.2f}" if isinstance(v, float) else f"  {k:26s} {v}")
 
     elif a.command == "status":
         from bot.data import ohlcv_from_ccxt

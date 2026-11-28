@@ -107,6 +107,14 @@ class Trader:
         self.health = StrategyHealth()
         self.events = load_events(cfg.get("events_file", "events.yaml"))
         self.last_bar: dict[str, pd.Timestamp] = {}
+        self._last_sig: dict[str, pd.Series] = {}
+        # strategies on 4h bars only produce signals when a 4h bar closes -> skip the (CPU-heavy)
+        # signal rebuild on other minutes; positions are still managed every minute.
+        names = set(cfg["strategies"])
+        for o in (cfg.get("symbol_overrides") or {}).values():
+            names |= set(o.get("strategies", []))
+        tfs = [pd.Timedelta(cfg.get(n, {}).get("tf", "1min")) for n in names]
+        self.signal_every = max(1, int(min(tfs).total_seconds() // 60)) if tfs else 1
         self._load_state()
         self.buf: dict[str, pd.DataFrame] = {}
         for s in self.symbols:
@@ -172,8 +180,14 @@ class Trader:
             self.broker.last_px[s] = price
         equity = self.broker.equity()
         self.risk.new_bar(now, equity)
-        _, sig = build_signals(buf, cfg)
-        last = sig.iloc[-1]
+        minute_idx = int((now + pd.Timedelta("1min")).timestamp() // 60)
+        if s not in self._last_sig or minute_idx % self.signal_every == 0:
+            _, sig = build_signals(buf, cfg)
+            last = sig.iloc[-1]
+            self._last_sig[s] = last.copy()
+        else:
+            last = self._last_sig[s].copy()
+            last["side"] = 0          # a signal is only valid on the bar where it was generated
 
         # 1) position closed on the exchange by its own SL/TP
         if self.broker.closed_on_exchange(s):
@@ -205,7 +219,7 @@ class Trader:
             if ok:
                 ok, why = portfolio_allows(list(self.broker.pos.values()), int(last["side"]), equity, self.rp)
             if ok:
-                self._try_open(s, last, price, equity, now)
+                self._try_open(s, last, price, equity, now, cfg["risk"])
             else:
                 log.info("%s signal %s %+d ignored: %s", s, last["strategy"], int(last["side"]), why)
         if s not in self.last_bar or now.minute % 15 == 0:
@@ -217,8 +231,8 @@ class Trader:
         b, a = self.cfg.get("event_blackout_min", [30, 60])
         return any(-pd.Timedelta(minutes=b) <= now - e <= pd.Timedelta(minutes=a) for e in self.events)
 
-    def _try_open(self, s: str, sig: pd.Series, price: float, equity: float, now):
-        rp = dict(self.rp)
+    def _try_open(self, s: str, sig: pd.Series, price: float, equity: float, now, sym_rp: dict | None = None):
+        rp = dict(sym_rp or self.rp)     # per-symbol risk override (e.g. calmer sleeve at 1%)
         rp["min_notional"] = (self.broker.min_notional(s) if isinstance(self.broker, BinanceBroker)
                               else PAPER_MIN_NOTIONAL.get(s, 5.0))
         side = int(sig["side"])

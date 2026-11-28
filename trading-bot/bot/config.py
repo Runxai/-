@@ -99,6 +99,12 @@ DEFAULTS: dict = {
         "with_trend": False,
     },
 
+    "rsi2": {                        # second strategy: buy dips / sell rips in the 4h trend
+        "tf": "4h", "sl_atr": 2.0, "tp_r": 3.0, "max_bars": 20000,
+    },
+
+    "zoo": {"kind": "ichimoku", "tf": "4h"},  # research: popular indicators, see strategies/zoo.py
+
     "levels": {                      # horizontal S/R + trendlines (see bot/analysis/levels.py)
         "mode": "tl_break",          # bounce | tl_break | breakout_filter
         "tf": "4h", "tol": 0.004, "min_str": 12.0,

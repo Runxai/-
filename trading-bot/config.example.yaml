@@ -1,11 +1,16 @@
 # Copy to config.yaml. Only values you want to change are needed; defaults are in bot/config.py.
 mode: paper                 # paper -> testnet -> live. Never skip a step.
 symbol: BTC/USDT:USDT
-# BTC + gold: best tested combination (2022-26: +44%/yr at 3% risk, max drawdown -34%).
+# Best tested combination (2022-26, 2% risk): +50%/yr, max drawdown -34%, 64% of months positive.
+#   breakout 4h on BTC (USDT contract) and gold (PAXG), plus RSI(2)-in-trend on BTC via the USDC
+#   contract - a separate contract = a separate position, so the two BTC strategies never block
+#   each other. Enable Binance "Multi-Assets Mode" so USDT balance can margin the USDC contract.
 # Adding many altcoins made results WORSE (correlated bets), see docs/RESEARCH.md.
-# Gold on Binance futures: PAXG/USDT:USDT (tested via PAXG) or XAU/USDT:USDT (listed 2026, short history).
-symbols: [BTC/USDT:USDT, PAXG/USDT:USDT]
-strategies: [breakout]      # the only approach that survived 2020-2026 tests, see docs/RESEARCH.md
+symbols: [BTC/USDT:USDT, PAXG/USDT:USDT, BTC/USDC:USDC]
+strategies: [breakout]
+symbol_overrides:
+  BTC/USDC:USDC:
+    strategies: [rsi2]
 
 breakout:
   tf: 4h
@@ -17,13 +22,13 @@ breakout:
   channel_filter: true      # trade only in the direction of the daily regression channel
 
 risk:
-  risk_per_trade: 0.02      # $ lost at stop = 2% of equity. See Monte Carlo table before raising.
+  risk_per_trade: 0.02      # $ lost at stop = 2% of equity. Profiles: 1% calm, 2% balanced, 3% max.
   max_leverage: 20          # actual leverage is computed per trade (stop distance + liq buffer)
   daily_loss_limit: 0.06
   max_drawdown: 0.35        # kill switch; needs manual reset (delete state file) after review
   max_trades_per_day: 4
-  max_open_positions: 2
-  max_same_direction: 2
+  max_open_positions: 3
+  max_same_direction: 3
   max_total_risk: 0.06
 
 telegram:

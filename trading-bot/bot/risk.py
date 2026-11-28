@@ -127,3 +127,27 @@ def portfolio_allows(open_positions: list, side: int, equity: float, rp: dict) -
     if equity > 0 and open_risk + equity * rp["risk_per_trade"] > equity * rp.get("max_total_risk", 1.0) + 1e-9:
         return False, "max total open risk"
     return True, ""
+
+
+def leverage_calc(wallet: float, notional: float, leverage: float, mode: str = "cross",
+                  stop_pct: float | None = None, tp_pct: float | None = None, fee: float = 0.0005,
+                  mmr: float = MAINT_MARGIN) -> dict:
+    """What leverage REALLY changes. PnL depends only on position size (notional), not on the
+    leverage setting. Leverage only decides how much margin is locked:
+      isolated: losses are limited to the locked margin -> liquidation at ~ (1/leverage - mmr) move;
+      cross:    the whole wallet backs the position -> liquidation at ~ (wallet/notional - mmr) move.
+    So "75x + spare balance in a cross wallet" = effective leverage notional/wallet."""
+    margin = notional / leverage
+    backing = margin if mode == "isolated" else wallet
+    liq_move = max(0.0, backing / notional - mmr)
+    out = {"notional_$": notional, "locked_margin_$": margin, "effective_leverage_x": notional / wallet,
+           "liquidation_move_%": liq_move * 100, "pnl_per_1%_move_$": notional * 0.01,
+           "fees_round_trip_$": notional * fee * 2}
+    if stop_pct:
+        out["loss_at_stop_$"] = notional * (stop_pct + 2 * fee)
+        out["loss_at_stop_%_wallet"] = out["loss_at_stop_$"] / wallet * 100
+        out["stop_before_liquidation"] = stop_pct < liq_move
+    if tp_pct:
+        out["gain_at_target_$"] = notional * (tp_pct - 2 * fee)
+        out["gain_at_target_%_wallet"] = out["gain_at_target_$"] / wallet * 100
+    return out
