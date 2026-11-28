@@ -1,0 +1,46 @@
+"""Run the real live loop (paper mode) on synthetic bars served by a fake exchange."""
+import numpy as np
+import pandas as pd
+
+import bot.live as live
+from bot.config import load_config
+from tests.test_core import _bars
+
+
+class FakeEx:
+    def __init__(self, df):
+        self.df = df
+        self.t = 0
+
+    def milliseconds(self):
+        return int(self.df.index[self.t].timestamp() * 1000) + 60_000
+
+    def fetch_ohlcv(self, symbol, tf, since=None, limit=1500):
+        d = self.df.iloc[: self.t + 1]
+        d = d[d.index >= pd.Timestamp(since, unit="ms", tz="UTC")].iloc[:limit]
+        return [[int(i.timestamp() * 1000), *r] for i, r in zip(d.index, d[["open", "high", "low", "close", "volume"]].to_numpy())]
+
+
+def test_paper_loop_runs_and_trades(tmp_path, monkeypatch):
+    df = _bars(30000, seed=3)
+    # inject a few strong trends so the breakout strategy fires
+    drift = np.zeros(len(df)); drift[16000:20000] = 0.0004; drift[24000:27000] = -0.0004
+    mult = np.exp(np.cumsum(drift))
+    for k in ("open", "high", "low", "close"):
+        df[k] = df[k] * mult
+    ex = FakeEx(df)
+    ex.t = 14999
+    monkeypatch.setattr(live, "make_public_exchange", lambda: ex)
+    monkeypatch.setattr(live, "fetch_history", lambda e, s, m: e.fetch_ohlcv(s, "1m", since=0, limit=10**9))
+    cfg = load_config()
+    cfg.update(state_dir=str(tmp_path / "s"), log_dir=str(tmp_path / "l"), history_minutes=15000)
+    tr = live.Trader(cfg, paper_equity=300)
+    opened = 0
+    for t in range(15000, len(df)):
+        ex.t = t
+        had = tr.broker.position() is not None
+        tr.step()
+        opened += (not had) and tr.broker.position() is not None
+    assert opened > 0
+    assert (tmp_path / "l" / "trades_paper.csv").exists()
+    assert (tmp_path / "s" / "state_paper.json").exists()

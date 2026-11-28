@@ -1,0 +1,136 @@
+"""Configuration loading. YAML file + environment variables for secrets."""
+from __future__ import annotations
+
+import os
+from copy import deepcopy
+from pathlib import Path
+
+import yaml
+
+DEFAULTS: dict = {
+    "mode": "paper",            # paper | testnet | live
+    "symbol": "BTC/USDT:USDT",
+    "symbols_scan": [],         # empty = top by volume
+    "loop_seconds": 5,          # how often the live loop wakes up
+    "history_minutes": 20000,   # 1m bars kept in memory (~14 days, enough for 4h EMA50)
+    "strategies": ["breakout"],  # only approach with positive (small!) edge in tests, see docs/RESEARCH.md
+
+    "risk": {
+        "risk_per_trade": 0.02,      # 2% of equity lost if stop is hit
+        "max_leverage": 20,          # hard cap
+        "margin_mode": "isolated",
+        "daily_loss_limit": 0.06,    # stop trading for the day after -6%
+        "max_drawdown": 0.35,        # kill switch from equity peak
+        "max_trades_per_day": 8,
+        "max_consecutive_losses": 3, # then cooldown
+        "cooldown_minutes": 120,
+        "min_rr": 1.2,               # minimum reward:risk after fees
+        "liq_buffer": 2.0,           # liquidation must be >= 2x farther than stop
+        "taker_fee": 0.0005,         # Binance USDT-M default taker 0.05%
+        "slippage": 0.0002,
+        "min_notional": 100.0,       # BTCUSDT perp min notional
+        "stop_mode": "touch",        # touch = classic stop; close = exit only on 1m CLOSE beyond
+                                     # stop, with a hard exchange stop `hard_stop_mult` farther away
+        "hard_stop_mult": 1.5,
+    },
+
+    "regime": {
+        "htf": ["5min", "15min", "1h", "4h"],
+        "weights": [1, 1, 1.5, 2],
+        "ema_fast": 20,
+        "ema_slow": 50,
+        "min_trend_score": 0.5,      # |score| in [0,1]; below => no trend trades
+        "atr_pct_min": 0.0006,       # 1m ATR% too small => fees eat everything
+        "atr_pct_max": 0.012,        # chaos filter
+    },
+
+    "trend_pullback": {
+        "rsi_len": 7,
+        "rsi_low": 30,
+        "rsi_high": 70,
+        "atr_len": 14,
+        "sl_atr": 1.5,
+        "tp_r": 2.0,
+        "max_bars": 60,
+    },
+
+    "flush_reversal": {
+        "atr_len": 30,
+        "move_atr": 3.0,             # candle range >= 3x ATR
+        "min_move_pct": 0.004,       # and >= 0.4% of price
+        "vol_z": 3.0,                # volume z-score
+        "retrace": 0.35,             # target: 35% retracement of the flush
+        "sl_atr": 0.8,               # stop beyond flush extreme
+        "max_bars": 20,
+        "block_against_trend": 0.8,  # do not fade if |htf score| >= this in flush dir
+        "mode": "fade",              # fade | follow
+        "follow_tp": 1.0,
+    },
+
+    "breakout": {
+        "tf": "1h",
+        "lookback": 20,
+        "min_score": 0.5,
+        "sl_atr": 3.0,
+        "tp_r": 4.0,
+        "max_bars": 2880,            # 48h in 1m bars
+        # optional confirmation filters (see strategies/breakout.py::apply_filters)
+        "structure_filter": None,    # None | "strict" | "not_against"
+        "structure_tf": "1D",
+        "swings": 2,
+        "channel_filter": False,
+        "positioning_z": None,       # e.g. 1.5 -> contrarian funding / crowd long-short filter
+        "hours": None,               # e.g. [7,8,...,20] UTC
+    },
+
+    "sweep": {
+        "tf": "15min",
+        "swing_n": 5,
+        "max_depth_atr": 1.0,        # sweep must be shallow (a stop run, not a breakdown)
+        "vol_z": 1.5,
+        "sl_atr": 0.3,
+        "tp_r": 2.0,
+        "max_bars": 720,
+        "with_trend": False,
+    },
+
+    "channel": {
+        "tf": "4h",
+        "length": 100,
+        "k": 2.0,
+        "min_slope": 0.02,           # % per HTF bar
+        "entry_pos": 0.7,            # enter when price is in the outer 30% of the channel
+        "sl_band": 0.8,
+        "tp_to": 0.0,                # 0 = target channel mid line, 1 = opposite band
+        "max_bars": 10080,
+    },
+
+    "events_file": "events.yaml",    # macro events (UTC) -> no new entries around them
+    "event_blackout_min": [30, 60],  # minutes before / after
+
+    "telegram": {"enabled": False},
+    "state_dir": "state",
+    "log_dir": "logs",
+}
+
+
+def _merge(base: dict, override: dict) -> dict:
+    out = deepcopy(base)
+    for k, v in (override or {}).items():
+        if isinstance(v, dict) and isinstance(out.get(k), dict):
+            out[k] = _merge(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+
+def load_config(path: str | None = None) -> dict:
+    cfg = deepcopy(DEFAULTS)
+    if path and Path(path).exists():
+        with open(path, "r", encoding="utf-8") as f:
+            cfg = _merge(cfg, yaml.safe_load(f) or {})
+    cfg["api_key"] = os.getenv("BINANCE_API_KEY", "")
+    cfg["api_secret"] = os.getenv("BINANCE_API_SECRET", "")
+    cfg["telegram"]["token"] = os.getenv("TELEGRAM_TOKEN", "")
+    cfg["telegram"]["chat_id"] = os.getenv("TELEGRAM_CHAT_ID", "")
+    return cfg

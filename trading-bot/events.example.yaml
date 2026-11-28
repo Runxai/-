@@ -1,0 +1,5 @@
+# Scheduled macro events in UTC. No NEW entries 30 min before .. 60 min after (open trades keep
+# their exchange stops). Fill monthly from a free calendar (forexfactory.com / investing.com):
+# US CPI, FOMC rate decision + press conference, NFP (jobs report), PCE.
+- "2026-12-10 13:30"   # example: US CPI (check the real date)
+- "2026-12-16 19:00"   # example: FOMC decision (check the real date)

@@ -1,0 +1,18 @@
+services:
+  bot:
+    build: .
+    restart: unless-stopped          # auto-restart after crash / reboot
+    env_file: .env                   # BINANCE_API_KEY, BINANCE_API_SECRET, TELEGRAM_*
+    volumes:
+      - ./config.yaml:/app/config.yaml:ro
+      - ./events.yaml:/app/events.yaml:ro
+      - ./state:/app/state           # positions, risk counters survive restarts
+      - ./logs:/app/logs
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "5"}
+  autoheal:                          # restarts the bot if the heartbeat goes stale (hung loop)
+    image: willfarrell/autoheal:1.2.0
+    restart: unless-stopped
+    environment: [AUTOHEAL_CONTAINER_LABEL=all]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]

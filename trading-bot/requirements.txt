@@ -1,0 +1,5 @@
+ccxt>=4.5.90   # conditional (SL/TP) orders via Binance Algo Order API
+pandas>=2.0
+numpy>=1.26
+pyyaml>=6.0
+requests>=2.31

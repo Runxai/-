@@ -1,0 +1,17 @@
+# Alternative to Docker: systemd service (Linux VPS). Copy to /etc/systemd/system/, then
+#   systemctl daemon-reload && systemctl enable --now tradingbot
+[Unit]
+Description=Binance futures bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+WorkingDirectory=/opt/trading-bot
+EnvironmentFile=/opt/trading-bot/.env
+ExecStart=/opt/trading-bot/.venv/bin/python main.py run
+Restart=always
+RestartSec=15
+User=bot
+
+[Install]
+WantedBy=multi-user.target
