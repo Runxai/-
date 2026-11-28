@@ -177,8 +177,12 @@ def main():
     elif a.command == "reset-kill":
         import json
         f = Path(cfg["state_dir"]) / f"state_{cfg['mode']}.json"
+        if not f.exists():
+            sys.exit(f"no state file {f}")
+        print("Make sure the bot is STOPPED first (otherwise it overwrites this change).")
         st = json.loads(f.read_text())
-        st["risk"].update(killed=False, peak_equity=0.0, consecutive_losses=0, cooldown_until=None)
+        st["risk"].update(killed=False, peak_equity=0.0, consecutive_losses=0, cooldown_until=None,
+                          day_start_equity=0.0)
         f.write_text(json.dumps(st, indent=2))
         print(f"kill switch reset in {f}; positions and history kept. Peak equity restarts from now.")
 

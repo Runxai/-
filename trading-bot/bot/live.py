@@ -34,7 +34,7 @@ CLOSE_GRACE_MS = 3_000      # a 1m candle is treated as closed only 3s after its
 
 def required_minutes(cfg: dict) -> int:
     """1m history needed so every indicator of the enabled strategies is warmed up (live must see
-    the same values as the backtest): 1D channel 50d, SMA200 on 4h = 34d, ensemble 160x4h = 27d."""
+    the same values as the backtest): 1D channel 55d, SMA200 on 4h 34d, ensemble 150d."""
     names = set(cfg.get("strategies", []))
     for o in (cfg.get("symbol_overrides") or {}).values():
         names |= set(o.get("strategies", []))
@@ -44,7 +44,9 @@ def required_minutes(cfg: dict) -> int:
     if "rsi2" in names:
         need = max(need, 205 * 240)                                    # SMA200 on 4h
     if "ensemble" in names:
-        need = max(need, (max(cfg.get("ensemble", {}).get("lookbacks", [160])) + 20) * 240)
+        # breakout states are forward-filled and can date back months: 150 days measured to match
+        # the full-history backtest exactly (55 days still differed on 54 of 365 days)
+        need = max(need, 150 * 1440)
     return need
 
 
@@ -145,7 +147,7 @@ class Trader:
             log.info("%s: loaded %d bars, last %s", s, len(self.buf[s]), self.buf[s].index[-1])
             if len(self.buf[s]) < required_minutes(cfg) * 0.95:
                 self.notify.send(f"WARNING {s}: only {len(self.buf[s])} 1m bars of history, indicators not warmed up")
-            self.processed.setdefault(s, self.buf[s].index[-1])
+            self.processed.setdefault(s, self.buf[s].index[-1] - pd.Timedelta("1min"))
 
     # --- persistence -----------------------------------------------------------------------
     def _load_state(self):
@@ -208,7 +210,10 @@ class Trader:
                 self._step_symbol(s)
             except Exception as e:   # one symbol failing must not stop the others; bars stay unprocessed
                 log.exception("%s: step failed: %s", s, e)
-        self._daily_report()
+        try:
+            self._daily_report()
+        except Exception as e:
+            log.warning("daily report: %s", e)
         self._save_state()
         (Path(self.cfg["state_dir"]) / "heartbeat").write_text(str(pd.Timestamp.now(tz="UTC")))
 
@@ -252,7 +257,8 @@ class Trader:
         if isinstance(self.broker, PaperBroker):
             self.broker.last_px[s] = price
         equity = self.broker.equity()
-        self.risk.new_bar(now, equity)
+        glob_now = max([now] + list(self.last_bar.values()))   # one clock for day roll-over
+        self.risk.new_bar(glob_now, equity)
         boundaries = [t for t in new.index if self._is_boundary(s, t)]
         sig = None
         if boundaries:
@@ -266,12 +272,22 @@ class Trader:
             self._on_closed(s, meta, price, pnl, "exchange SL/TP", now)
 
         pos = self.broker.position(s)
+        if pos is not None and not pos.sl_ok:
+            msg = self.broker.ensure_protection(s, price)
+            self.notify.send(f"CRITICAL {msg}" if msg else f"CRITICAL {s}: position WITHOUT STOP, retrying")
+            if msg and "closed" in msg:
+                self._on_closed(s, pos, price, 0.0, "no stop", now)
+                self._save_state()
+            pos = self.broker.position(s)
         if pos is not None:   # 2) manage
             if pos.strategy == "external" and s not in self._alerted:
                 self._alerted.add(s)
                 self.notify.send(f"ALERT {s}: position not opened by the bot (or state lost) - NOT managed, "
                                  f"no bot stop. Check it manually!")
             age_min = (now - pd.Timestamp(pos.opened_at)).total_seconds() / 60 if pos.opened_at else 0
+            if isinstance(self.broker, BinanceBroker):   # real stops live on the exchange: the software
+                recent = new.iloc[-2:]                    # fallback only looks at the latest bars
+                hi, lo, op = float(recent["high"].max()), float(recent["low"].min()), float(recent["open"].iloc[0])
             hit = self.broker.check_levels(s, hi, lo, op)
             reason, exit_px = None, price
             if hit:
@@ -281,16 +297,19 @@ class Trader:
             elif self.risk.killed and pos.strategy != "external":
                 reason = "kill switch"
             elif boundaries and pos.strategy in REGISTRY and hasattr(REGISTRY[pos.strategy], "exit_now") \
-                    and REGISTRY[pos.strategy].exit_now(buf, cfg[pos.strategy], pos.side):
+                    and any(REGISTRY[pos.strategy].exit_now(buf.loc[:b], cfg[pos.strategy], pos.side)
+                            for b in boundaries):
                 reason = "signal exit"
             if reason:
                 pnl = self.broker.close(s, exit_px, reason)
                 self._on_closed(s, pos, exit_px, pnl, reason, now)
+                self._save_state()
         elif sig is not None:   # 3) entry - only on a fresh boundary bar
             t = boundaries[-1]
             row = sig.loc[t]
             if int(row["side"]) != 0:
-                if (now - t) > pd.Timedelta(minutes=2):
+                wall_lag = self.public.milliseconds() - (t.timestamp() * 1000 + 60_000)
+                if (now - t) > pd.Timedelta(minutes=2) or wall_lag > 150_000:
                     log.info("%s signal at %s is stale (now %s) - skipped", s, t, now)
                 else:
                     self._consider_entry(s, cfg, row, price, equity, now)
@@ -336,6 +355,9 @@ class Trader:
         if not ok:
             log.info("%s signal %s ignored: %s", s, sig["strategy"], why)
             return
+        if not self.broker.is_clean(s):
+            self.notify.send(f"{s}: leftover orders could not be cancelled - entry skipped")
+            return
         use_tp = cfg.get(sig["strategy"], {}).get("exit_mode", "fixed") != "signal"
         p = Position(side, qty, price, sl, tp, str(now), sig["strategy"], int(min(sig["max_bars"], 10**9)),
                      sz.leverage, risk_usd, s, use_tp=use_tp)
@@ -343,8 +365,10 @@ class Trader:
             p = self.broker.open(p, price)
         except Exception as e:
             self.notify.send(f"CRITICAL {s}: open failed: {e}")
+            self._save_state()
             return
         self.risk.on_open()
+        self._save_state()
         self.notify.send(f"OPEN {'LONG' if side == 1 else 'SHORT'} {s} {p.qty} @ {p.entry:.4f} "
                          f"SL {p.sl:.4f}" + (f" TP {p.tp:.4f}" if use_tp else " (exit on signal)") +
                          f" x{p.leverage} risk ${p.risk_usd:.2f} [{p.strategy}]")

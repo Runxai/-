@@ -131,3 +131,42 @@ def test_live_window_matches_full_history_signals():
             assert int(win["side"].iloc[-1]) == int(full.loc[t, "side"]), (strat, t)
             if int(full.loc[t, "side"]) != 0:
                 assert abs(win["sl"].iloc[-1] - full.loc[t, "sl"]) < 1e-6 * full.loc[t, "sl"], (strat, t)
+
+
+def test_ensemble_exit_not_lost_when_extra_bars_arrive():
+    """If a boundary bar and later bars arrive in one step, the signal exit must still be seen."""
+    from bot.strategies import ensemble
+    cfg = load_config()
+    df = _bars(60 * 1440, seed=11)
+    p = cfg["ensemble"]
+    found = 0
+    for t in [x for x in df.index[-10 * 1440:] if (x + pd.Timedelta("1min")).minute == 0
+              and (x + pd.Timedelta("1min")).hour % 4 == 0]:
+        for side in (1, -1):
+            at_b = ensemble.exit_now(df.loc[:t], p, side)
+            later = df.loc[:t + pd.Timedelta("2min")]
+            assert ensemble.exit_now(later.loc[:t], p, side) == at_b
+            found += at_b
+    assert found > 0
+
+
+def test_ensemble_live_window_matches_backtest_on_real_data():
+    import os
+    from bot.data import download_klines
+    from bot.live import required_minutes
+    from bot.strategies.engine import build_signals
+    if not os.path.isdir("data") or not any(f.startswith("BTCUSDT-1m-2026") for f in os.listdir("data")):
+        pytest.skip("real data cache not present")
+    cfg = load_config()
+    cfg["strategies"] = ["ensemble"]
+    df = download_klines("BTCUSDT", "1m", "2025-06-01", "2026-11-20")
+    need = required_minutes(cfg)
+    _, full = build_signals(df, cfg)
+    from bot.strategies.ensemble import ensemble_state
+    from bot import indicators as ta
+    st_full = ensemble_state(ta.resample(df, "4h"), cfg["ensemble"]["lookbacks"])
+    for t in st_full.index[-180::3]:
+        end = t + pd.Timedelta("4h") - pd.Timedelta("1min")
+        win = df.loc[:end].iloc[-need:]
+        st_win = ensemble_state(ta.resample(win, "4h"), cfg["ensemble"]["lookbacks"])
+        assert abs(st_win.loc[t] - st_full.loc[t]) < 1e-9, t
