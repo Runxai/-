@@ -47,9 +47,12 @@ sleeve:
   bank_at: 2.0              # when the sleeve doubles...
   bank_share: 0.5           # ...move half of the profit to the bank
   max_refills: 2
-# TURBO preset ("помножив - забрав - почав знову"), real path 2022-25, $300 for 12 months:
-#   median $1054 (x3.5), 26% of starts ended below $300, 2% lost ~all. 20-30% risk was WORSE.
-#   sleeve: {enabled: true, base: 300, risk: 0.10, bank_at: 2.0, bank_share: 1.0, max_refills: 1}
+# TURBO TEST preset: $200, $30 per trade (15%), only when the market traffic light is GREEN (calm),
+# every doubling is taken out ("помножив - забрав"), no refills. Real path 2022-25, 12 months:
+#   median $716, worst $90, 9% ended below $200, 0% lost all, 85% doubled at least once.
+#   Without the traffic light: 19% lost all. 20-25% per trade: worse.
+#   sleeve: {enabled: true, base: 200, risk: 0.15, bank_at: 2.0, bank_share: 1.0, max_refills: 0,
+#            gate: {enabled: true, max_vol_rank: 0.33, max_move30: 0.15}}
 
 # Funding filter (adopted): no BTC longs when funding is extremely high, no shorts when extremely low.
 funding_filter:

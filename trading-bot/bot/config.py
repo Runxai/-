@@ -143,7 +143,9 @@ DEFAULTS: dict = {
 
     # aggressive sleeve (bot/sleeve.py): extra size on the same tested signals, house-money banking
     "sleeve": {"enabled": False, "base": 100.0, "risk": 0.05, "bank_at": 2.0, "bank_share": 0.5,
-               "refill_below": 0.3, "max_refills": 2, "strategies": []},
+               "refill_below": 0.3, "max_refills": 2, "strategies": [],
+               # market traffic light (bot/regime_gate.py): sleeve adds size only when GREEN (calm)
+               "gate": {"enabled": True, "max_vol_rank": 0.33, "max_move30": 0.15, "window": 1500}},
 
     "events_file": "events.yaml",    # macro events (UTC) -> no new entries around them
     "event_blackout_min": [30, 60],  # minutes before / after

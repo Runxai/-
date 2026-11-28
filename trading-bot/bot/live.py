@@ -245,8 +245,13 @@ class Trader:
                 if cmd == "/status":
                     pos = "\n".join(f"{s} {'LONG' if p.side == 1 else 'SHORT'} {p.qty} @ {p.entry:.2f} SL {p.sl:.2f} "
                                     f"[{p.strategy}]" for s, p in self.broker.pos.items()) or "позицій немає"
+                    lights = ""
+                    if self.sleeve is not None:
+                        lights = "\nсвітлофор турбо: " + ", ".join(
+                            f"{s}: {'ЗЕЛЕНИЙ' if (l := self._traffic_light(s))['green'] else 'ЧЕРВОНИЙ'}"
+                            f" (вол. {l['vol_rank']:.0%}, рух {l['move30']:.0%})" for s in self.symbols)
                     self.notify.send(f"equity ${self.broker.equity():.2f} | paused={self.paused} | "
-                                     f"risk {self.rp['risk_per_trade']:.1%}\n{pos}")
+                                     f"risk {self.rp['risk_per_trade']:.1%}\n{pos}{lights}")
                 elif cmd == "/pause":
                     self.paused = True
                     self.notify.send("пауза: нових входів не буде, відкриті позиції зі стопами на біржі")
@@ -333,6 +338,29 @@ class Trader:
             out["funding_z"] = float("nan")
             return out
         return attach(buf, fund)
+
+    def _traffic_light(self, s: str) -> dict:
+        """GREEN/RED for the turbo sleeve from 4h candles (1 request, cached per 4h bar)."""
+        g = (self.cfg.get("sleeve") or {}).get("gate") or {}
+        if not g.get("enabled", True):
+            return {"green": True, "vol_rank": float("nan"), "move30": float("nan")}
+        from . import regime_gate
+        now_ms = self.public.milliseconds()
+        key = (s, now_ms // (4 * 3_600_000))
+        cache = getattr(self, "_light_cache", {})
+        if key not in cache:
+            try:
+                rows = self.public.fetch_ohlcv(s, "4h", limit=1500)
+                rows = [r for r in rows if r[0] + 4 * 3_600_000 <= now_ms]       # closed bars only
+                h4 = ohlcv_from_ccxt(rows)
+                cache[key] = regime_gate.state(h4, g.get("window", 1500), g.get("max_vol_rank", 0.33),
+                                               g.get("max_move30", 0.15))
+            except Exception as e:
+                log.warning("%s: traffic light unavailable (%s) -> RED", s, e)
+                cache[key] = {"green": False, "vol_rank": float("nan"), "move30": float("nan")}
+            self._light_cache = {k: v for k, v in cache.items() if k[1] == key[1]}
+            self._light_cache[key] = cache[key]
+        return self._light_cache[key]
 
     def _is_boundary(self, s: str, t: pd.Timestamp) -> bool:
         return int((t + pd.Timedelta("1min")).timestamp() // 60) % self.sig_every[s] == 0
@@ -456,7 +484,11 @@ class Trader:
             log.info("%s signal %s ignored: %s", s, sig["strategy"], why)
             return
         sleeve_frac, lev = 0.0, sz.leverage
-        if self.sleeve is not None and self.sleeve.eligible(sig["strategy"]):
+        light = self._traffic_light(s) if self.sleeve is not None and self.sleeve.eligible(sig["strategy"]) else None
+        if light is not None and not light["green"]:
+            self.notify.send(f"TURBO skipped on {s}: market RED (volatility rank {light['vol_rank']:.0%}, "
+                             f"30-day move {light['move30']:.0%}) - main position only")
+        if light is not None and light["green"]:
             extra = self.sleeve.extra_risk()
             per_unit = abs(price - sl) + price * costs
             add_qty = self.broker.round_qty(s, extra / per_unit) if per_unit > 0 else 0.0

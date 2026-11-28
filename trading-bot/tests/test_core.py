@@ -204,3 +204,17 @@ def test_funding_filter_blocks_trades_against_extreme_funding():
     nan = attach(df, pd.Series(dtype=float, index=pd.DatetimeIndex([], tz="UTC")))
     _, blocked = build_signals(nan, cfg)
     assert (blocked["side"] != 0).sum() == 0 or (base["side"] != 0).sum() == 0   # NaN funding blocks
+
+
+def test_traffic_light_green_in_calm_red_in_wild():
+    from bot import regime_gate
+    from bot import indicators as ta
+    calm = _bars(1600 * 240, seed=2)
+    h4 = ta.resample(calm, "4h")
+    wild = h4.copy()
+    k = len(wild) - 10                     # last bars: volatility explodes
+    for c in ("high", "low"):
+        wild.iloc[k:, wild.columns.get_loc(c)] = wild["close"].iloc[k:] * (1.08 if c == "high" else 0.92)
+    assert regime_gate.state(wild)["green"] is False
+    st = regime_gate.state(h4, max_vol_rank=1.0, max_move30=10)
+    assert st["green"] is True and 0 <= st["vol_rank"] <= 1

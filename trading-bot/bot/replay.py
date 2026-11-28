@@ -30,6 +30,11 @@ class ReplayExchange:
 
     def fetch_ohlcv(self, symbol, tf="1m", since=None, limit=1500):
         df = self.data[symbol]
+        if tf != "1m":   # higher timeframe: resample the 1m history known up to now
+            from .indicators import resample
+            h = resample(df.loc[: self.now], pd.Timedelta(tf.replace("m", "min")) if tf.endswith("m") else tf)
+            h = h.iloc[-limit:]
+            return [[int(i.timestamp() * 1000), *r] for i, r in zip(h.index, h[["open", "high", "low", "close", "volume"]].to_numpy())]
         lo = pd.Timestamp(since, unit="ms", tz="UTC") if since else df.index[0]
         d = df.loc[lo: self.now].iloc[:limit]
         return [[int(i.timestamp() * 1000), *r] for i, r in zip(d.index, d[["open", "high", "low", "close", "volume"]].to_numpy())]
