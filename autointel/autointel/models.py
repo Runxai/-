@@ -228,3 +228,34 @@ class Post(Base):
     metrics: Mapped[dict] = mapped_column(JSON, default=dict)
     error: Mapped[str | None] = mapped_column(Text)
     deal: Mapped[Deal | None] = relationship()
+
+
+class RawCapture(Base):
+    """Everything the browser extension sees, stored verbatim. Parsers turn it into
+    lots/listings; when a site changes its JSON we re-parse history from here."""
+    __tablename__ = "raw_captures"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    source: Mapped[str] = mapped_column(String(30), index=True)   # copart | iaai | manheim | fb | craigslist | jsonld | ...
+    kind: Mapped[str] = mapped_column(String(20))                  # xhr | jsonld | dom
+    url: Mapped[str] = mapped_column(String(1000))
+    captured_at: Mapped[datetime] = mapped_column(DateTime, default=now, index=True)
+    payload: Mapped[dict] = mapped_column(JSON, default=dict)
+    parsed: Mapped[int] = mapped_column(Integer, default=0)        # rows produced
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+class LeadPost(Base):
+    """A public post where someone is LOOKING for a car (FB group, Marketplace, Craigslist wanted...)."""
+    __tablename__ = "lead_posts"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    platform: Mapped[str] = mapped_column(String(30))
+    url: Mapped[str] = mapped_column(String(1000))
+    author: Mapped[str | None] = mapped_column(String(120))
+    text: Mapped[str] = mapped_column(Text)
+    seen_at: Mapped[datetime] = mapped_column(DateTime, default=now)
+    intent: Mapped[str] = mapped_column(String(20), default="unknown")   # buyer | seller | other | unknown
+    wants: Mapped[dict] = mapped_column(JSON, default=dict)               # {make, model, year_min, budget_max, body}
+    matches: Mapped[list] = mapped_column(JSON, default=list)             # [{deal_id, vin, title, price, score}]
+    reply_draft: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(20), default="new")       # new | replied | skipped
+    __table_args__ = (UniqueConstraint("platform", "url", name="uq_lead"),)

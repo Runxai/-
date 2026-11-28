@@ -1,0 +1,9 @@
+{% extends "base.html" %}{% block body %}
+<h1>Покупці, які шукають авто</h1>
+<p class="muted">Пости з груп, Marketplace і Craigslist «wanted», зібрані розширенням. Співпадіння з вашими авто й готова відповідь — у розширенні вона вставляється в поле коментаря одним кліком.</p>
+<div class="card"><div class="tw"><table class="tl"><tr><th>Коли</th><th>Де</th><th>Тип</th><th>Шукає</th><th>Наші авто</th><th>Відповідь</th><th>Статус</th></tr>
+{% for r in rows %}<tr><td>{{ r.seen_at.strftime('%m-%d %H:%M') }}</td><td><a href="{{ r.url }}" target="_blank">{{ r.platform }}</a><div class="muted">{{ r.author or '' }}</div></td>
+<td><span class="pill {{ 'good' if r.intent=='buyer' else 'info' }}">{{ r.intent }}</span></td><td>{{ r.wants }}<div class="muted">{{ r.text[:160] }}</div></td>
+<td>{% for m in r.matches %}{{ m.title }} {{ m.price|money }}<br>{% endfor %}</td><td>{{ r.reply_draft or '' }}</td><td>{{ r.status }}</td></tr>
+{% else %}<tr><td colspan="7" class="muted">Поки порожньо — відкрийте групу у Facebook з увімкненим розширенням.</td></tr>{% endfor %}</table></div></div>
+{% endblock %}

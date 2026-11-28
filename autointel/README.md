@@ -28,6 +28,8 @@ python -m pytest                # тести
 | Алерти | правила в JSON → Telegram / email / webhook, без дублів | `alerts/` |
 | Маркетинг | тексти під кожен майданчик, план публікацій, FB Page + Instagram через офіційні API, «набір для ручного постингу» для Marketplace/Craigslist/OfferUp, лендінги з SEO | `marketing/` |
 | Ліміти | лічильник продажів за 12 міс. (IL: 5+ = потрібна ліцензія), тайтл на своє ім'я | `compliance.py` |
+| Chrome-розширення | збір даних з аукціонів і сайтів у вашій сесії, панель «макс. ставка» на лоті, фоновий обхід, пошук покупців у групах, автозаповнення оголошень | `extension/` |
+| Покупці | пости «шукаю авто» → співпадіння з вашими авто → готова відповідь | `leads.py` |
 | LLM | Fable 5.2 — «мозок» (вердикт по лоту), Sonnet 5.5 — тексти, Haiku 5.5 — масовий розбір | `llm.py` |
 
 ## Розподіл моделей
@@ -45,8 +47,11 @@ python -m pytest                # тести
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — архітектура, потоки даних, як масштабувати
 - [docs/VIN_HISTORY.md](docs/VIN_HISTORY.md) — як побудований власний «Carfax» і де межі точності
+- [extension/README.md](extension/README.md) — встановлення і можливості розширення
+- [docs/AUCTIONS.md](docs/AUCTIONS.md) — каталог аукціонів, у кого є API, що можна автоматизувати в торгах
+- [docs/PLATFORMS.md](docs/PLATFORMS.md) — де виставляти авто, ціни, як триматися в топі
 - [docs/MARKET_RESEARCH.md](docs/MARKET_RESEARCH.md) — джерела даних, ціни API, open-source, правила IL, форуми, психологія продажу
-- [docs/LEGAL_COMPLIANCE.md](docs/LEGAL_COMPLIANCE.md) — що система свідомо НЕ робить і чому
+- [docs/LEGAL_COMPLIANCE.md](docs/LEGAL_COMPLIANCE.md) — юридичні межі продажу і ризики для акаунтів
 - [docs/ROADMAP.md](docs/ROADMAP.md) — наступні кроки
 
 > Числа у `config/rules.yaml` (збори, брокер, ремонт) — приблизні. Звірте з актуальним

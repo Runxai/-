@@ -236,3 +236,157 @@ def api_compliance():
 def api_llm():
     return {"available": llm.available(), "tiers": {t.value: llm.model_for(t) for t in llm.Tier},
             "tasks": {k: v.value for k, v in llm.TASKS.items()}}
+
+
+# ── Browser extension API ───────────────────────────────────────────────────
+import json as _json  # noqa: E402
+
+from fastapi import Depends, Header  # noqa: E402
+from fastapi.middleware.cors import CORSMiddleware  # noqa: E402
+from pydantic import BaseModel  # noqa: E402
+
+from .. import config, leads as leadlib, parsers  # noqa: E402
+from ..models import LeadPost, RawCapture  # noqa: E402
+
+app.add_middleware(CORSMiddleware, allow_origin_regex=r"^(chrome-extension://.*|http://(127\.0\.0\.1|localhost)(:\d+)?)$",
+                   allow_methods=["*"], allow_headers=["*"])
+
+
+def ext_auth(x_autointel_token: str = Header(default="")):
+    tok = config.env("AUTOINTEL_API_TOKEN")
+    if tok and x_autointel_token != tok:
+        raise HTTPException(401, "bad token")
+
+
+class Capture(BaseModel):
+    source: str
+    kind: str            # xhr | jsonld | dom
+    url: str
+    payload: dict | list
+
+
+class CaptureBatch(BaseModel):
+    items: list[Capture]
+
+
+def _process_capture(s, c: RawCapture) -> int:
+    rows = 0
+    p = c.payload if isinstance(c.payload, dict) else {"items": c.payload}
+    if c.kind == "xhr" and c.source in parsers.PARSERS:
+        for d in parsers.PARSERS[c.source](p):
+            ingest.upsert_lot(s, d)
+            rows += 1
+    elif c.kind == "jsonld":
+        for d in parsers.jsonld(p, c.url):
+            ingest.upsert_listing(s, d)
+            rows += 1
+    elif c.kind == "dom":
+        for d in parsers.dom_listing(p, c.url):
+            ingest.upsert_listing(s, d)
+            rows += 1
+    return rows
+
+
+@app.post("/api/ext/capture", dependencies=[Depends(ext_auth)])
+def ext_capture(batch: CaptureBatch):
+    total = 0
+    with db.session() as s:
+        for it in batch.items:
+            c = RawCapture(source=it.source, kind=it.kind, url=it.url[:1000],
+                           payload=it.payload if isinstance(it.payload, dict) else {"items": it.payload})
+            s.add(c)
+            s.flush()
+            try:
+                with s.begin_nested():
+                    c.parsed = _process_capture(s, c)
+            except Exception as e:  # keep raw even if parsing fails
+                c.error = f"{type(e).__name__}: {e}"[:2000]
+            total += c.parsed
+        if total:
+            services.analyze_all_lots(s)
+            alert_rules.run(s)
+    return {"received": len(batch.items), "rows": total}
+
+
+@app.get("/api/ext/lot", dependencies=[Depends(ext_auth)])
+def ext_lot(source: str, lot: str):
+    """Analysis shown as an overlay right on the Copart/IAA lot page."""
+    with db.session() as s:
+        l = s.scalar(select(AuctionLot).where(AuctionLot.source == source, AuctionLot.lot_number == str(lot)))
+        if not l:
+            return {"found": False}
+        if not l.analysis:
+            services.analyze_all_lots(s)
+        a = l.analysis or {}
+        rep = services.vin_report(s, l.vin) if l.vin else None
+        return {"found": True, "id": l.id, "score": l.score, "verdict": a.get("verdict"), "risk": a.get("risk"),
+                "risk_reasons": a.get("risk_reasons", [])[:6], "max_bid": a.get("deal", {}).get("max_bid"),
+                "resale": a.get("deal", {}).get("resale_value"), "retail": a.get("deal", {}).get("retail_clean"),
+                "brain": a.get("brain"),
+                "history_flags": [f["text"] for f in (rep or {}).get("flags", []) if f["level"] in ("bad", "warn")][:5],
+                "seen_before": (rep or {}).get("auction_appearances", 0)}
+
+
+@app.get("/api/ext/kits", dependencies=[Depends(ext_auth)])
+def ext_kits(channel: str = "fb_marketplace"):
+    """Posting kits for the form-autofill feature."""
+    from ..marketing import copy as copygen
+    with db.session() as s:
+        out = []
+        for d in s.scalars(select(Deal).where(Deal.stage == "listed")):
+            car = scheduler.car_from_deal(s, d)
+            out.append({"deal_id": d.id, "vin": d.vin, **car, **copygen.template(car, channel)})
+        return out
+
+
+class LeadIn(BaseModel):
+    platform: str
+    url: str
+    text: str
+    author: str | None = None
+
+
+@app.post("/api/ext/leads", dependencies=[Depends(ext_auth)])
+def ext_leads(posts: list[LeadIn]):
+    base = config.env("AUTOINTEL_LANDING_BASE")
+    with db.session() as s:
+        res = []
+        for p in posts:
+            lp = leadlib.ingest_post(s, p.platform, p.url, p.text, p.author, base)
+            if lp.intent == "buyer" and lp.reply_draft and lp.status == "new":
+                res.append({"id": lp.id, "url": lp.url, "wants": lp.wants, "matches": lp.matches, "reply": lp.reply_draft})
+        return res
+
+
+@app.post("/api/ext/leads/{lead_id}/status", dependencies=[Depends(ext_auth)])
+def ext_lead_status(lead_id: int, status: str = Form(...)):
+    with db.session() as s:
+        lp = s.get(LeadPost, lead_id)
+        if lp:
+            lp.status = status
+    return {"ok": True}
+
+
+@app.get("/api/ext/crawl-plan", dependencies=[Depends(ext_auth)])
+def ext_crawl_plan():
+    """URLs the extension walks in a background tab (user's own session). Edit config/crawl.yaml."""
+    import yaml
+    p = config.ROOT / "config" / "crawl.yaml"
+    return yaml.safe_load(p.read_text()) if p.exists() else {"targets": []}
+
+
+@app.get("/leads", response_class=HTMLResponse)
+def leads_page(request: Request):
+    with db.session() as s:
+        rows = list(s.scalars(select(LeadPost).order_by(LeadPost.seen_at.desc()).limit(300)))
+        return page(request, "leads.html", rows=rows)
+
+
+@app.get("/raw", response_class=HTMLResponse)
+def raw_page(request: Request, id: int | None = None):
+    with db.session() as s:
+        if id:
+            c = s.get(RawCapture, id)
+            return HTMLResponse("<pre>" + __import__("html").escape(_json.dumps(c.payload, indent=1, ensure_ascii=False)[:200000]) + "</pre>")
+        rows = list(s.scalars(select(RawCapture).order_by(RawCapture.captured_at.desc()).limit(300)))
+        return page(request, "raw.html", rows=rows)

@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><style>
+body{width:300px;font:13px system-ui,sans-serif;margin:0;padding:12px;background:#0f172a;color:#e2e8f0}
+input{width:100%;box-sizing:border-box;margin:3px 0 8px;padding:6px;border-radius:6px;border:1px solid #334155;background:#1e293b;color:#e2e8f0}
+button{padding:7px 10px;border:0;border-radius:8px;background:#2563eb;color:#fff;cursor:pointer;font-weight:600}
+.ghost{background:transparent;border:1px solid #334155;color:#cbd5e1}.row{display:flex;gap:6px;align-items:center}.m{color:#94a3b8}
+</style></head><body>
+<b>AutoIntel</b>
+<p class="m" id="stats">…</p>
+<label>Сервер<input id="server"></label>
+<label>Токен<input id="token" type="password"></label>
+<label class="row"><input id="crawl" type="checkbox" style="width:auto"> Фоновий обхід за розкладом</label>
+<p class="m" id="crawlStatus"></p>
+<div class="row"><button id="save">Зберегти</button><button id="run" class="ghost">Обійти зараз</button><button id="stop" class="ghost">Стоп</button></div>
+<p><a id="dash" href="#" style="color:#93c5fd">Відкрити дешборд</a></p>
+<script src="popup.js"></script></body></html>

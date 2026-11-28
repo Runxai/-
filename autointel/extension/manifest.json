@@ -1,0 +1,81 @@
+{
+  "manifest_version": 3,
+  "name": "AutoIntel Helper",
+  "version": "0.1.0",
+  "description": "Captures auction & listing data from pages you open, shows deal analysis on lot pages, autofills listing forms, finds buyers in groups.",
+  "permissions": [
+    "storage",
+    "alarms",
+    "tabs",
+    "notifications",
+    "scripting"
+  ],
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "AutoIntel"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "*://*.copart.com/*",
+        "*://*.iaai.com/*",
+        "*://*.manheim.com/*",
+        "*://*.ove.com/*",
+        "*://*.acvauctions.com/*",
+        "*://*.openlane.com/*",
+        "*://*.cargurus.com/*",
+        "*://*.cars.com/*",
+        "*://*.autotrader.com/*",
+        "*://*.offerup.com/*"
+      ],
+      "js": [
+        "hook.js"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "<all_urls>"
+      ],
+      "js": [
+        "common.js",
+        "bridge.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.copart.com/*",
+        "*://*.iaai.com/*"
+      ],
+      "js": [
+        "common.js",
+        "overlay.js"
+      ],
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "*://*.facebook.com/*",
+        "*://*.craigslist.org/*",
+        "*://*.offerup.com/*"
+      ],
+      "js": [
+        "common.js",
+        "social.js",
+        "autofill.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ],
+  "icons": {
+    "128": "icon.png"
+  }
+}

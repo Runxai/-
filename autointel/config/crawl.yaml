@@ -1,0 +1,15 @@
+# Pages the extension visits in a background tab, inside YOUR logged-in browser.
+# It opens one page at a time, waits for it to load, captures the data, moves on.
+# Keep delays human-like: a fast crawler is what gets an auction account flagged.
+delay_seconds: [25, 60]        # random pause between pages
+max_pages_per_run: 40
+run_every_minutes: 120          # 0 = only manual "Run now"
+active_hours: [7, 23]           # local time window
+targets:
+  # Paste your saved searches / watchlist URLs from each site:
+  - {source: copart, url: "https://www.copart.com/watchlist"}
+  # - {source: copart, url: "https://www.copart.com/lotSearchResults?free=true&query=&searchCriteria=..."}
+  # - {source: iaai,   url: "https://www.iaai.com/Search?url=..."}
+  # - {source: cargurus, url: "https://www.cargurus.com/Cars/inventorylisting/...&zip=60601&distance=100"}
+  # - {source: fb, url: "https://www.facebook.com/marketplace/chicago/vehicles?maxPrice=20000"}
+  # - {source: fb_group, url: "https://www.facebook.com/groups/<group-id>"}

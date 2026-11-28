@@ -1,0 +1,7 @@
+{% extends "base.html" %}{% block body %}
+<h1>Сирі дані з розширення</h1>
+<p class="muted">Усе, що розширення побачило на сторінках. Якщо «рядків» 0 — відкрийте запис і покажіть мені JSON: додам поля в парсер.</p>
+<div class="card"><div class="tw"><table><tr><th>Коли</th><th>Джерело</th><th>Тип</th><th>URL</th><th class="r">Рядків</th><th>Помилка</th></tr>
+{% for r in rows %}<tr><td>{{ r.captured_at.strftime('%m-%d %H:%M:%S') }}</td><td>{{ r.source }}</td><td>{{ r.kind }}</td>
+<td><a href="/raw?id={{ r.id }}" target="_blank">{{ r.url[:90] }}</a></td><td class="r">{{ r.parsed }}</td><td class="muted">{{ r.error or '' }}</td></tr>{% endfor %}</table></div></div>
+{% endblock %}
