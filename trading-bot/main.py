@@ -7,6 +7,11 @@
   python main.py compare    --start 2020-01-01  # all strategies side by side, per year
   python main.py scan       [--live]
   python main.py montecarlo --strategies breakout
+  python main.py portfolio  --symbols BTCUSDT,ETHUSDT,SOLUSDT --start 2022-01-01
+  python main.py news                         # event study: CPI/FOMC/NFP + crypto events
+  python main.py levels     --symbol BTCUSDT  # chart with S/R levels and trendlines -> reports/
+  python main.py events                       # write upcoming macro events to events.yaml
+  python main.py forecasters --file calls.csv  # is a signal channel / guru better than a coin flip?
   python main.py status                       # current multi-timeframe regime (needs Binance API)
   python main.py run        --mode paper      # 24/7 loop: paper | testnet | live
 """
@@ -34,7 +39,8 @@ def _setup_logging(cfg):
 
 def main():
     ap = argparse.ArgumentParser(description="Binance USDT-M futures bot")
-    ap.add_argument("command", choices=["download", "backtest", "research", "compare", "scan", "montecarlo", "status", "run"])
+    ap.add_argument("command", choices=["download", "backtest", "research", "compare", "scan", "montecarlo",
+                                       "portfolio", "news", "levels", "events", "forecasters", "status", "run"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--start", default="2025-06-01")
@@ -46,6 +52,8 @@ def main():
     ap.add_argument("--mode", default=None, choices=["paper", "testnet", "live"])
     ap.add_argument("--live", action="store_true", help="scan: use live Binance API instead of archive")
     ap.add_argument("--target", type=float, default=30_000.0)
+    ap.add_argument("--file", default="events_data/forecasts_example.csv")
+    ap.add_argument("--symbols", default="BTCUSDT,ETHUSDT,SOLUSDT", help="portfolio: comma separated")
     a = ap.parse_args()
 
     cfg = load_config(a.config)
@@ -96,6 +104,61 @@ def main():
         R = t.r_multiple.to_numpy()
         print(f"bootstrap from {len(R)} backtest trades, mean {R.mean():+.3f}R")
         print(table(R, start=a.equity, target=a.target).round(3).to_string())
+
+    elif a.command == "portfolio":
+        from bot.portfolio import collect_trades, simulate
+        syms = a.symbols.split(",")
+        strat = cfg["strategies"][0]
+        t = collect_trades(cfg, syms, strat, {}, a.start)
+        tk, curve, st = simulate(t, cfg["risk"], a.equity)
+        print(f"portfolio {syms} strategy={strat} risk/trade={cfg['risk']['risk_per_trade']:.1%}")
+        for k, v in st.items():
+            print(f"  {k:16s} {v:,.2f}")
+        print(tk.groupby("symbol").r_multiple.agg(["size", "mean", "sum"]).round(3).to_string())
+
+    elif a.command == "news":
+        from bot.analysis.news import cpi_surprise, crypto_daily, event_reactions, load_events, summary
+        from bot.data import download_klines
+        df = download_klines(a.symbol, "1m", "2020-01-01")
+        m, c = load_events()
+        r = event_reactions(df, m)
+        print(summary(r).round(2).T.to_string())
+        print("\nCPI: actual vs previous (-1 lower inflation, +1 higher):")
+        print(cpi_surprise(r).round(1).to_string())
+        k = crypto_daily(df, c)
+        k2 = k[k.expected != 0]
+        print(f"\ncrypto events: {len(k2)}, direction matched a priori expectation: "
+              f"1d {k2.matched_expected_1d.mean():.0%}, 7d {k2.matched_expected_7d.mean():.0%} (hindsight-selected list!)")
+
+    elif a.command == "levels":
+        from bot.analysis.levels import plot_levels
+        from bot.data import download_klines
+        df = download_klines(a.symbol, "1m", (pd.Timestamp.now() - pd.Timedelta(days=500)).strftime("%Y-%m-%d"))
+        Path("reports").mkdir(exist_ok=True)
+        out = f"reports/levels_{a.symbol}.png"
+        plot_levels(df, out, title=a.symbol)
+        print("chart saved to", out)
+
+    elif a.command == "events":
+        import yaml
+        m = pd.read_csv("events_data/macro_events.csv", parse_dates=["datetime_utc"])
+        fut = m[m.datetime_utc >= pd.Timestamp.now(tz="UTC")]
+        old = []
+        if Path("events.yaml").exists():
+            old = yaml.safe_load(Path("events.yaml").read_text()) or []
+        allev = sorted(set(old) | {t.strftime("%Y-%m-%d %H:%M") for t in fut.datetime_utc})
+        Path("events.yaml").write_text(yaml.safe_dump(allev))
+        print(f"events.yaml: {len(allev)} events ({len(fut)} upcoming from events_data). "
+              "Add new CPI/FOMC/NFP dates monthly from bls.gov / federalreserve.gov.")
+
+    elif a.command == "forecasters":
+        from bot.analysis.forecaster import score_calls
+        from bot.data import download_klines
+        calls = pd.read_csv(a.file)
+        start = (pd.Timestamp(calls.time_utc.min()) - pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+        prices = {s: download_klines(s, "1m", start) for s in calls.symbol.unique()}
+        summary, _ = score_calls(calls, prices)
+        print(summary.round(3).to_string(index=False))
 
     elif a.command == "status":
         from bot.data import ohlcv_from_ccxt

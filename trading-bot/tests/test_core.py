@@ -72,6 +72,39 @@ def test_guards():
 def test_paper_broker_round_trip_includes_fees():
     rp = load_config()["risk"]
     b = PaperBroker(300, rp)
-    b.open(Position(1, 0.01, 0, 49000, 52000, "", "t", 10, 10, 10), 50000)
-    pnl = b.close(50000, "flat")
+    b.open(Position(1, 0.01, 0, 49000, 52000, "", "t", 10, 10, 10, "BTC"), 50000)
+    pnl = b.close("BTC", 50000, "flat")
     assert pnl < 0 and b.cash == pytest.approx(300 + pnl)
+
+
+def test_portfolio_limits():
+    from bot.risk import portfolio_allows
+    rp = load_config()["risk"]
+    mk = lambda side: Position(side, 1, 1, 0, 0, "", "t", 1, 1, 300 * rp["risk_per_trade"], "X")
+    assert portfolio_allows([], 1, 300, rp)[0]
+    assert not portfolio_allows([mk(1)] * rp["max_same_direction"], 1, 300, rp)[0]
+    assert not portfolio_allows([mk(1), mk(-1)] * 4, -1, 300, rp)[0]
+
+
+def test_symbol_overrides():
+    from bot.live import symbol_cfg
+    cfg = load_config()
+    cfg["symbol_overrides"] = {"ETH": {"breakout": {"lookback": 30}}}
+    assert symbol_cfg(cfg, "ETH")["breakout"]["lookback"] == 30
+    assert symbol_cfg(cfg, "BTC")["breakout"]["lookback"] == cfg["breakout"]["lookback"]
+
+
+def test_forecaster_scoring_detects_skill_and_luck():
+    from bot.analysis.forecaster import score_calls
+    df = _bars(60 * 24 * 60, seed=5)
+    rng = np.random.default_rng(1)
+    times = df.index[::1440][:-2]
+    fut = np.sign(df["close"].reindex(times + pd.Timedelta(hours=24)).to_numpy() - df["open"].reindex(times).to_numpy())
+    calls = pd.DataFrame({"time_utc": [str(t)[:16] for t in times], "symbol": "X", "horizon_h": 24,
+                          "target": np.nan, "stop": np.nan})
+    good = calls.assign(author="cheater", direction=fut.astype(int))         # knows the future
+    rand = calls.assign(author="coin", direction=rng.choice([-1, 1], len(calls)))
+    s, _ = score_calls(pd.concat([good, rand]), {"X": df}, n_perm=2000)
+    s = s.set_index("author")
+    assert s.loc["cheater", "p_value_vs_random"] < 0.01
+    assert s.loc["coin", "p_value_vs_random"] > 0.01

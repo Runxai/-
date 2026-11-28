@@ -36,6 +36,18 @@ def run_backtest(df1m: pd.DataFrame, cfg: dict, start_equity: float = 300.0, ver
     strat = sig["strategy"].to_numpy()
     slip, fee = rp["slippage"], rp["taker_fee"]
 
+    ex_cfg = cfg.get("exits") or {}
+    adv = any(ex_cfg.get(k) for k in ("trail_atr_k", "breakeven_r", "partial_r")) or ex_cfg.get("use_target") is False
+    atr_tf = vol_scale = None
+    if adv or ex_cfg.get("record_vol_scale", True):
+        from . import indicators as ta
+        hb = ta.resample(df1m, ex_cfg.get("atr_tf", "4h"))
+        a = ta.atr(hb, 14)
+        atr_tf = ta.align_htf(a, ex_cfg.get("atr_tf", "4h"), idx).to_numpy()
+        ap = a / hb["close"]
+        med = ap.rolling(ex_cfg.get("vol_lookback", 500), min_periods=50).median()
+        vol_scale = ta.align_htf((med / ap).clip(0.5, 1.5), ex_cfg.get("atr_tf", "4h"), idx).fillna(1.0).to_numpy()
+
     eq = start_equity
     risk = RiskState(rp, peak_equity=eq)
     trades, eq_t, eq_v = [], [idx[0]], [eq]
@@ -67,6 +79,27 @@ def run_backtest(df1m: pd.DataFrame, cfg: dict, start_equity: float = 300.0, ver
             skipped[key] = skipped.get(key, 0) + 1
             continue
         risk.on_open()
+        if adv:
+            from .exits import walk_advanced
+            exit_px, reason, j, pnl, fees = walk_advanced(i, s, entry, sl, tp, sz.qty, o, h, l, c, atr_tf,
+                                                         min(n - 1, i + 1 + int(mb_a[i])), ex_cfg, slip, fee)
+            eq += pnl
+            risk.on_close(pnl, idx[j])
+            risk.new_bar(idx[j], eq)
+            trades.append({
+                "open_time": idx[i + 1], "close_time": idx[j], "strategy": strat[i], "side": "LONG" if s == 1 else "SHORT",
+                "entry": entry, "exit": exit_px, "sl": sl, "tp": tp, "qty": sz.qty, "leverage": sz.leverage,
+                "notional": sz.notional, "risk_usd": sz.risk_usd, "pnl": pnl, "fees": fees,
+                "r_multiple": pnl / sz.risk_usd if sz.risk_usd else 0, "reason": reason, "equity": eq,
+                "bars": j - i, "vol_scale": vol_scale[i] if vol_scale is not None else 1.0,
+            })
+            eq_t.append(idx[j])
+            eq_v.append(eq)
+            while ci < len(cand) and cand[ci] <= j:
+                ci += 1
+            if eq <= rp["min_notional"] / rp["max_leverage"]:
+                break
+            continue
         # walk forward
         last = min(n - 1, i + 1 + int(mb_a[i]))
         exit_px, reason, j = None, "time", last
@@ -106,7 +139,7 @@ def run_backtest(df1m: pd.DataFrame, cfg: dict, start_equity: float = 300.0, ver
             "entry": entry, "exit": exit_px, "sl": sl, "tp": tp, "qty": sz.qty, "leverage": sz.leverage,
             "notional": sz.notional, "risk_usd": sz.risk_usd, "pnl": pnl, "fees": fees,
             "r_multiple": pnl / sz.risk_usd if sz.risk_usd else 0, "reason": reason, "equity": eq,
-            "bars": j - i,
+            "bars": j - i, "vol_scale": vol_scale[i] if vol_scale is not None else 1.0,
         })
         eq_t.append(idx[j])
         eq_v.append(eq)

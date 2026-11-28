@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import pandas as pd
 
-from . import breakout, channel, flush_reversal, sweep, trend_pullback
+from . import breakout, channel, flush_reversal, levels, sweep, trend_pullback
 from .regime import trend_score
 
 REGISTRY = {
@@ -12,6 +12,7 @@ REGISTRY = {
     breakout.NAME: breakout,
     channel.NAME: channel,
     sweep.NAME: sweep,
+    levels.NAME: levels,
 }
 
 

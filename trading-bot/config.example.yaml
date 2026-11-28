@@ -1,6 +1,10 @@
 # Copy to config.yaml. Only values you want to change are needed; defaults are in bot/config.py.
 mode: paper                 # paper -> testnet -> live. Never skip a step.
 symbol: BTC/USDT:USDT
+# BTC + gold: best tested combination (2022-26: +44%/yr at 3% risk, max drawdown -34%).
+# Adding many altcoins made results WORSE (correlated bets), see docs/RESEARCH.md.
+# Gold on Binance futures: PAXG/USDT:USDT (tested via PAXG) or XAU/USDT:USDT (listed 2026, short history).
+symbols: [BTC/USDT:USDT, PAXG/USDT:USDT]
 strategies: [breakout]      # the only approach that survived 2020-2026 tests, see docs/RESEARCH.md
 
 breakout:
@@ -18,6 +22,9 @@ risk:
   daily_loss_limit: 0.06
   max_drawdown: 0.35        # kill switch; needs manual reset (delete state file) after review
   max_trades_per_day: 4
+  max_open_positions: 2
+  max_same_direction: 2
+  max_total_risk: 0.06
 
 telegram:
   enabled: false

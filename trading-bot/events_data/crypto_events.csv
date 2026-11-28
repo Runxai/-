@@ -1,0 +1,72 @@
+datetime_utc,event,category,expected_direction,source
+2020-03-12T01:00:00Z,Trump Europe travel-ban address; COVID 'Black Thursday' crash,macro,-1,https://en.wikipedia.org/wiki/2020_stock_market_crash
+2020-05-11T19:23:00Z,Bitcoin 3rd halving (block 630000),supply,1,https://en.wikipedia.org/wiki/Bitcoin#Halving
+2020-10-08T00:00:00Z,Square buys $50M of bitcoin,adoption,1,"https://en.wikipedia.org/wiki/Block,_Inc."
+2020-10-21T00:00:00Z,PayPal announces crypto buy/sell/hold,adoption,1,https://en.wikipedia.org/wiki/PayPal
+2021-01-29T00:00:00Z,Elon Musk adds #bitcoin to Twitter bio,adoption,1,https://en.wikipedia.org/wiki/Elon_Musk
+2021-02-08T00:00:00Z,Tesla discloses $1.5B bitcoin purchase (SEC filing),adoption,1,"https://en.wikipedia.org/wiki/Tesla,_Inc."
+2021-03-24T00:00:00Z,Musk: Tesla accepts bitcoin for vehicles,adoption,1,"https://en.wikipedia.org/wiki/Tesla,_Inc."
+2021-04-14T13:30:00Z,Coinbase direct listing on Nasdaq,adoption,1,https://en.wikipedia.org/wiki/Coinbase
+2021-05-12T00:00:00Z,Musk: Tesla suspends bitcoin payments (energy use),adoption,-1,"https://en.wikipedia.org/wiki/Tesla,_Inc."
+2021-05-18T00:00:00Z,China financial associations ban crypto services for institutions,regulation,-1,https://en.wikipedia.org/wiki/Legality_of_cryptocurrency_by_country_or_territory
+2021-05-21T00:00:00Z,China State Council committee vows crackdown on bitcoin mining,regulation,-1,https://en.wikipedia.org/wiki/Legality_of_cryptocurrency_by_country_or_territory
+2021-06-09T00:00:00Z,El Salvador legislature passes Bitcoin Law (legal tender),adoption,1,https://en.wikipedia.org/wiki/Bitcoin_Law
+2021-09-07T00:00:00Z,El Salvador Bitcoin Law takes effect; Chivo wallet launch; market flash crash,adoption,1,https://en.wikipedia.org/wiki/Bitcoin_Law
+2021-09-24T00:00:00Z,PBOC declares all crypto transactions illegal,regulation,-1,https://en.wikipedia.org/wiki/Legality_of_cryptocurrency_by_country_or_territory
+2021-10-19T13:30:00Z,"ProShares BITO, first US bitcoin futures ETF, begins trading",adoption,1,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2022-02-24T03:00:00Z,Russia invades Ukraine,macro,-1,https://en.wikipedia.org/wiki/Russian_invasion_of_Ukraine
+2022-05-09T00:00:00Z,Terra UST depeg / LUNA collapse accelerates,exchange,-1,https://en.wikipedia.org/wiki/Terra_(blockchain)
+2022-06-12T00:00:00Z,Celsius Network pauses withdrawals,exchange,-1,https://en.wikipedia.org/wiki/Celsius_Network
+2022-06-27T00:00:00Z,Three Arrows Capital ordered into liquidation (BVI court),exchange,-1,https://en.wikipedia.org/wiki/Three_Arrows_Capital
+2022-07-13T00:00:00Z,Celsius files Chapter 11,exchange,-1,https://en.wikipedia.org/wiki/Celsius_Network
+2022-08-08T00:00:00Z,US Treasury OFAC sanctions Tornado Cash,regulation,-1,https://en.wikipedia.org/wiki/Tornado_Cash
+2022-09-15T06:42:00Z,Ethereum Merge (proof of stake),supply,0,https://en.wikipedia.org/wiki/Ethereum
+2022-11-02T00:00:00Z,CoinDesk report on Alameda balance sheet / FTT,exchange,-1,https://en.wikipedia.org/wiki/FTX
+2022-11-06T00:00:00Z,Binance CEO CZ announces sale of FTT holdings,exchange,-1,https://en.wikipedia.org/wiki/FTX
+2022-11-08T00:00:00Z,FTX halts withdrawals; Binance signs non-binding LOI to acquire FTX.com,exchange,-1,https://en.wikipedia.org/wiki/FTX
+2022-11-09T00:00:00Z,Binance withdraws from FTX acquisition,exchange,-1,https://en.wikipedia.org/wiki/FTX
+2022-11-11T00:00:00Z,FTX files Chapter 11; SBF resigns,exchange,-1,https://en.wikipedia.org/wiki/FTX
+2023-03-10T00:00:00Z,Silicon Valley Bank collapses; USDC exposure disclosed,macro,-1,https://en.wikipedia.org/wiki/Collapse_of_Silicon_Valley_Bank
+2023-03-12T22:15:00Z,Fed/Treasury/FDIC backstop SVB and Signature depositors; BTFP created,macro,1,https://en.wikipedia.org/wiki/Collapse_of_Silicon_Valley_Bank
+2023-03-27T00:00:00Z,CFTC sues Binance and CZ,regulation,-1,https://en.wikipedia.org/wiki/Binance
+2023-06-05T00:00:00Z,SEC sues Binance,regulation,-1,https://en.wikipedia.org/wiki/Binance
+2023-06-06T00:00:00Z,SEC sues Coinbase,regulation,-1,https://en.wikipedia.org/wiki/Coinbase
+2023-06-15T00:00:00Z,BlackRock files spot bitcoin ETF application,regulation,1,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2023-08-29T00:00:00Z,DC Circuit rules for Grayscale vs SEC on spot ETF,regulation,1,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2023-10-16T00:00:00Z,Cointelegraph false report SEC approved BlackRock bitcoin ETF,regulation,0,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2023-11-21T00:00:00Z,Binance/CZ plead guilty in DOJ settlement ($4.3B),regulation,-1,https://en.wikipedia.org/wiki/Binance
+2024-01-10T21:00:00Z,SEC approves spot bitcoin ETFs (order and Gensler statement),regulation,1,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2024-01-11T14:30:00Z,US spot bitcoin ETFs begin trading,adoption,1,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2024-04-20T00:09:00Z,Bitcoin 4th halving (block 840000),supply,1,https://en.wikipedia.org/wiki/Bitcoin#Halving
+2024-05-23T00:00:00Z,SEC approves 19b-4 rule changes for spot Ether ETFs,regulation,1,https://en.wikipedia.org/wiki/Ethereum
+2024-07-13T22:11:00Z,Assassination attempt on Donald Trump,politics,1,https://en.wikipedia.org/wiki/Attempted_assassination_of_Donald_Trump
+2024-07-16T00:00:00Z,Mt. Gox moves ~$2.7-3B BTC ahead of creditor repayments,supply,-1,https://www.theblock.co/news/business/2024-07-16-mt-gox-movements-3-billion-usd-305546
+2024-07-23T13:30:00Z,US spot Ether ETFs begin trading,adoption,1,https://en.wikipedia.org/wiki/Ethereum
+2024-07-24T00:00:00Z,Kraken completes Mt. Gox creditor repayments; Bitstamp begins July 25,supply,-1,https://www.bloomberg.com/news/articles/2024-07-24/mt-gox-creditors-get-crypto-repayments-after-decade-of-waiting
+2024-07-27T00:00:00Z,"Trump speaks at Bitcoin 2024, pledges strategic bitcoin reserve",politics,1,https://en.wikipedia.org/wiki/Bitcoin_Strategic_Reserve
+2024-08-05T00:00:00Z,Yen carry-trade unwind global selloff,macro,-1,https://en.wikipedia.org/wiki/August_2024_stock_markets_selloff
+2024-11-06T07:00:00Z,Trump wins US presidential election (approx. time of Fox/AP calls),politics,1,https://en.wikipedia.org/wiki/2024_United_States_presidential_election
+2024-11-21T00:00:00Z,"SEC Chair Gensler announces departure (Jan 20, 2025)",regulation,1,https://en.wikipedia.org/wiki/Gary_Gensler
+2024-12-04T00:00:00Z,Trump names Paul Atkins as SEC chair pick,regulation,1,https://en.wikipedia.org/wiki/Paul_Atkins
+2025-01-20T17:00:00Z,Trump inaugurated (second term),politics,1,https://en.wikipedia.org/wiki/Second_inauguration_of_Donald_Trump
+2025-02-01T00:00:00Z,"Trump signs tariffs on Canada, Mexico, China (weekend; crypto crash Feb 2-3)",macro,-1,https://en.wikipedia.org/wiki/Tariffs_in_the_second_Trump_administration
+2025-02-21T14:13:00Z,"Bybit hacked, ~$1.5B ETH stolen (Lazarus)",hack,-1,https://en.wikipedia.org/wiki/Bybit
+2025-03-02T00:00:00Z,"Trump announces US crypto reserve (BTC, ETH, XRP, SOL, ADA) on Truth Social",politics,1,https://en.wikipedia.org/wiki/Strategic_Bitcoin_Reserve
+2025-03-06T00:00:00Z,Trump signs executive order creating Strategic Bitcoin Reserve,politics,1,https://en.wikipedia.org/wiki/Strategic_Bitcoin_Reserve
+2025-04-02T20:00:00Z,'Liberation Day' reciprocal tariffs announced,macro,-1,https://en.wikipedia.org/wiki/Tariffs_in_the_second_Trump_administration
+2025-04-09T17:18:00Z,Trump announces 90-day pause on reciprocal tariffs,macro,1,https://en.wikipedia.org/wiki/Tariffs_in_the_second_Trump_administration
+2025-05-12T00:00:00Z,US-China Geneva tariff truce announced,macro,1,https://en.wikipedia.org/wiki/Tariffs_in_the_second_Trump_administration
+2025-06-13T00:00:00Z,Israel strikes Iran,macro,-1,https://en.wikipedia.org/wiki/Iran%E2%80%93Israel_war
+2025-06-22T02:00:00Z,US strikes Iranian nuclear sites (Trump announcement),macro,-1,https://en.wikipedia.org/wiki/Iran%E2%80%93Israel_war
+2025-07-18T00:00:00Z,GENIUS Act (stablecoins) signed into law,regulation,1,https://en.wikipedia.org/wiki/GENIUS_Act
+2025-08-22T14:00:00Z,Powell Jackson Hole speech signals openness to cut,macro,1,https://en.wikipedia.org/wiki/Jerome_Powell
+2025-09-17T00:00:00Z,SEC approves generic listing standards for crypto ETPs,regulation,1,https://en.wikipedia.org/wiki/Bitcoin_exchange-traded_fund
+2025-10-10T20:00:00Z,Trump threatens 100% tariff on China; record ~$19B crypto liquidations (time approx.),macro,-1,https://www.pymnts.com/cryptocurrency/2025/tariffs-trigger-record-19-billion-in-crypto-liquidations/
+2025-10-23T00:00:00Z,Trump pardons Binance founder CZ,politics,1,https://en.wikipedia.org/wiki/Changpeng_Zhao
+2026-02-06T00:20:00Z,"Bitcoin flash crash to ~$60,000 (7:20pm ET Feb 5)",exchange,-1,https://www.theblock.co/news/markets/2026-02-05-bitcoin-sees-flash-crash-60000-388759
+2026-04-07T00:00:00Z,"US-Iran ceasefire lifts bitcoin to ~$72,700",macro,1,https://www.bitcoin.com/get-started/bitcoin/basics/bitcoin-price-history/
+2026-05-14T00:00:00Z,Senate Banking Committee advances CLARITY Act 15-9,regulation,1,https://www.bloomberg.com/news/articles/2026-05-14/bitcoin-stalls-as-crypto-gains-ground-in-washington-wall-street
+2026-06-01T00:00:00Z,Strategy discloses first bitcoin sale since 2022 (8-K; 32 BTC),adoption,-1,https://fortune.com/2026/07/06/michael-saylor-strategy-216-million-bitcoin-sale-largest-ever/
+2026-07-06T00:00:00Z,"Strategy announces $216M bitcoin sale, largest ever",adoption,-1,https://fortune.com/2026/07/06/michael-saylor-strategy-216-million-bitcoin-sale-largest-ever/
+2026-09-15T00:00:00Z,Senate cloture vote on CLARITY Act fails 49-50,regulation,-1,https://www.theblock.co/news/markets/2026-09-15-analysts-downplay-clarity-act-defeat-as-bitcoin-major-crypto-stocks-dip-415234
+2026-11-11T00:00:00Z,MSCI confirms removal of Strategy from MSCI USA index,adoption,-1,https://finance.yahoo.com/markets/crypto/articles/michael-saylors-bitcoin-treasury-firm-122216992.html

@@ -10,6 +10,8 @@ import yaml
 DEFAULTS: dict = {
     "mode": "paper",            # paper | testnet | live
     "symbol": "BTC/USDT:USDT",
+    "symbols": [],              # several symbols in parallel, e.g. ["BTC/USDT:USDT", "ETH/USDT:USDT"]
+    "symbol_overrides": {},     # per-symbol parameter overrides, e.g. {"ETH/USDT:USDT": {"breakout": {...}}}
     "symbols_scan": [],         # empty = top by volume
     "loop_seconds": 5,          # how often the live loop wakes up
     "history_minutes": 20000,   # 1m bars kept in memory (~14 days, enough for 4h EMA50)
@@ -21,8 +23,11 @@ DEFAULTS: dict = {
         "margin_mode": "isolated",
         "daily_loss_limit": 0.06,    # stop trading for the day after -6%
         "max_drawdown": 0.35,        # kill switch from equity peak
-        "max_trades_per_day": 8,
+        "max_trades_per_day": 4,
         "max_consecutive_losses": 3, # then cooldown
+        "max_open_positions": 4,     # across all symbols
+        "max_same_direction": 3,     # e.g. max 3 longs at once (alts move together)
+        "max_total_risk": 0.08,      # sum of open risk <= 8% of equity
         "cooldown_minutes": 120,
         "min_rr": 1.2,               # minimum reward:risk after fees
         "liq_buffer": 2.0,           # liquidation must be >= 2x farther than stop
@@ -68,17 +73,17 @@ DEFAULTS: dict = {
     },
 
     "breakout": {
-        "tf": "1h",
+        "tf": "4h",
         "lookback": 20,
-        "min_score": 0.5,
-        "sl_atr": 3.0,
-        "tp_r": 4.0,
-        "max_bars": 2880,            # 48h in 1m bars
+        "min_score": 0.0,
+        "sl_atr": 2.0,
+        "tp_r": 3.0,
+        "max_bars": 20000,           # ~14 days in 1m bars
         # optional confirmation filters (see strategies/breakout.py::apply_filters)
         "structure_filter": None,    # None | "strict" | "not_against"
         "structure_tf": "1D",
         "swings": 2,
-        "channel_filter": False,
+        "channel_filter": True,      # only in the direction of the 1D regression channel (+ every year 2020-26)
         "positioning_z": None,       # e.g. 1.5 -> contrarian funding / crowd long-short filter
         "hours": None,               # e.g. [7,8,...,20] UTC
     },
@@ -94,6 +99,16 @@ DEFAULTS: dict = {
         "with_trend": False,
     },
 
+    "levels": {                      # horizontal S/R + trendlines (see bot/analysis/levels.py)
+        "mode": "tl_break",          # bounce | tl_break | breakout_filter
+        "tf": "4h", "tol": 0.004, "min_str": 12.0,
+        "source": "horizontal", "with_trend": True,
+        "sl_atr": 0.5, "tp_r": 3.0, "tl_tf": "4h", "max_bars": 20000,
+        "breakout": {"tf": "4h", "lookback": 20, "sl_atr": 2.0, "tp_r": 3.0, "min_score": 0.0,
+                     "max_bars": 20000, "channel_filter": True},
+        "room_r": 1.5, "level_stop": False,
+    },
+
     "channel": {
         "tf": "4h",
         "length": 100,
@@ -104,6 +119,11 @@ DEFAULTS: dict = {
         "tp_to": 0.0,                # 0 = target channel mid line, 1 = opposite band
         "max_bars": 10080,
     },
+
+    # optional exit modes (bot/exits.py): {"trail_atr_k": 3, "use_target": False} | {"breakeven_r": 1.0}
+    # | {"partial_r": 2.0, "partial_frac": 0.5, "trail_atr_k": 3}. Tested 2020-26: none beat the fixed
+    # 3R target in every period -> keep empty. Backtest only (live uses fixed SL/TP).
+    "exits": {},
 
     "events_file": "events.yaml",    # macro events (UTC) -> no new entries around them
     "event_blackout_min": [30, 60],  # minutes before / after

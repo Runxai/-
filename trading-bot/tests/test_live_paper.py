@@ -34,13 +34,14 @@ def test_paper_loop_runs_and_trades(tmp_path, monkeypatch):
     monkeypatch.setattr(live, "fetch_history", lambda e, s, m: e.fetch_ohlcv(s, "1m", since=0, limit=10**9))
     cfg = load_config()
     cfg.update(state_dir=str(tmp_path / "s"), log_dir=str(tmp_path / "l"), history_minutes=15000)
+    cfg["breakout"].update(tf="1h", channel_filter=False, min_score=0.0)  # more signals on synthetic data
     tr = live.Trader(cfg, paper_equity=300)
     opened = 0
     for t in range(15000, len(df)):
         ex.t = t
-        had = tr.broker.position() is not None
+        had = tr.broker.position(cfg["symbol"]) is not None
         tr.step()
-        opened += (not had) and tr.broker.position() is not None
+        opened += (not had) and tr.broker.position(cfg["symbol"]) is not None
     assert opened > 0
     assert (tmp_path / "l" / "trades_paper.csv").exists()
     assert (tmp_path / "s" / "state_paper.json").exists()
