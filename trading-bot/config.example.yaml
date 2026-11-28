@@ -53,6 +53,8 @@ sleeve:
 #   Without the traffic light: 19% lost all. 20-25% per trade: worse.
 #   sleeve: {enabled: true, base: 200, risk: 0.15, bank_at: 2.0, bank_share: 1.0, max_refills: 0,
 #            gate: {enabled: true, max_vol_rank: 0.33, max_move30: 0.15}}
+#   Account with ONLY these $200 (no main capital): add  only: true  - every entry is a turbo entry.
+#   Kill switch for such a test: risk: {max_drawdown: 0.85, daily_loss_limit: 0.5}
 
 # Funding filter (adopted): no BTC longs when funding is extremely high, no shorts when extremely low.
 funding_filter:

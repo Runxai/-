@@ -468,6 +468,8 @@ class Trader:
         rp["min_notional"] = (self.broker.min_notional(s) if isinstance(self.broker, BinanceBroker)
                               else PAPER_MIN_NOTIONAL.get(s, 5.0))
         side, sl, tp = int(sig["side"]), float(sig["sl"]), float(sig["tp"])
+        if self.sleeve is not None and (self.cfg.get("sleeve") or {}).get("only"):
+            return self._try_open_turbo_only(s, sig, price, equity, now, cfg, rp)
         sz = size_position(equity, price, sl, tp, rp)
         if not sz.ok:
             log.info("%s signal %s rejected: %s", s, sig["strategy"], sz.reason)
@@ -523,6 +525,51 @@ class Trader:
                          f"SL {p.sl:.4f}" + (f" TP {p.tp:.4f}" if use_tp else " (exit on signal)") +
                          f" x{p.leverage} risk ${p.risk_usd:.2f} [{p.strategy}]"
                          + (f" incl. sleeve {p.sleeve_frac:.0%}" if p.sleeve_frac else ""))
+
+    def _try_open_turbo_only(self, s, sig, price, equity, now, cfg, rp):
+        """Whole account = turbo sleeve (small real-money test): size comes only from the sleeve,
+        and ONLY on a GREEN traffic light; on RED the signal is skipped entirely."""
+        from .risk import MAINT_MARGIN
+        side, sl, tp = int(sig["side"]), float(sig["sl"]), float(sig["tp"])
+        if not self.sleeve.eligible(sig["strategy"]):
+            log.info("%s: turbo stopped/not eligible - signal skipped", s)
+            return
+        light = self._traffic_light(s)
+        if not light["green"]:
+            self.notify.send(f"TURBO skipped {s}: market RED (volatility rank {light['vol_rank']:.0%}, "
+                             f"30-day move {light['move30']:.0%})")
+            return
+        costs = 2 * rp["taker_fee"] + 2 * rp["slippage"]
+        per_unit = abs(price - sl) + price * costs
+        qty = self.broker.round_qty(s, self.sleeve.extra_risk() / per_unit) if per_unit > 0 else 0.0
+        if qty <= 0 or qty * price < rp["min_notional"]:
+            log.info("%s: turbo size $%.2f below exchange minimum", s, qty * price)
+            return
+        stop_pct = abs(price - sl) / price
+        lev = int(max(1, min(rp["max_leverage"], 1.0 / (rp["liq_buffer"] * stop_pct + MAINT_MARGIN))))
+        if qty * price / lev > equity * 0.95:
+            log.info("%s: turbo size does not fit the margin", s)
+            return
+        risk_usd = qty * per_unit
+        ok, why = portfolio_allows(list(self.broker.pos.values()), side, equity,
+                                   dict(rp, risk_per_trade=self.sleeve.risk, max_total_risk=1.0), new_risk=risk_usd)
+        if not ok or not self.broker.is_clean(s):
+            log.info("%s turbo ignored: %s", s, why or "leftover orders")
+            return
+        use_tp = cfg.get(sig["strategy"], {}).get("exit_mode", "fixed") != "signal"
+        p = Position(side, qty, price, sl, tp, str(now), sig["strategy"], int(min(sig["max_bars"], 10**9)),
+                     lev, risk_usd, s, use_tp=use_tp, sleeve_frac=1.0)
+        try:
+            p = self.broker.open(p, price)
+        except Exception as e:
+            self.notify.send(f"CRITICAL {s}: open failed: {e}")
+            self._save_state()
+            return
+        self.risk.on_open()
+        self._save_state()
+        self.notify.send(f"TURBO OPEN {'LONG' if side == 1 else 'SHORT'} {s} {p.qty} @ {p.entry:.4f} SL {p.sl:.4f}"
+                         + (f" TP {p.tp:.4f}" if use_tp else " (exit on signal)")
+                         + f" x{p.leverage} risk ${p.risk_usd:.2f} | {self.sleeve.status()}")
 
     def _on_closed(self, s: str, pos: Position, px: float, pnl: float, reason: str, now):
         self.risk.on_close(pnl, now)
