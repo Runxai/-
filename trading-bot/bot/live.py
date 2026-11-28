@@ -166,8 +166,31 @@ class Trader:
                 self._step_symbol(s)
             except Exception as e:   # one symbol failing must not stop the others
                 log.exception("%s: step failed: %s", s, e)
+        self._daily_report()
         self._save_state()
         (Path(self.cfg["state_dir"]) / "heartbeat").write_text(str(pd.Timestamp.now(tz="UTC")))
+
+    def _daily_report(self):
+        """Once per UTC day: equity, day/month result, open positions -> log + Telegram."""
+        days = [b for b in self.last_bar.values()]
+        if not days:
+            return
+        today = max(days).strftime("%Y-%m-%d")
+        rep = getattr(self, "_report", None) or {"day": today, "day_eq": None, "month": today[:7], "month_eq": None}
+        eq = self.broker.equity()
+        if rep["day_eq"] is None:
+            rep.update(day_eq=eq, month_eq=eq)
+        if today != rep["day"]:
+            d = (eq / rep["day_eq"] - 1) * 100 if rep["day_eq"] else 0.0
+            m = (eq / rep["month_eq"] - 1) * 100 if rep["month_eq"] else 0.0
+            pos = ", ".join(f"{s} {'L' if p.side == 1 else 'S'} @{p.entry:.2f}" for s, p in self.broker.pos.items()) or "none"
+            self.notify.send(f"DAILY {rep['day']}: equity ${eq:.2f} | day {d:+.2f}% | month {m:+.2f}% | "
+                             f"open: {pos} | trades today {self.risk.trades_today}"
+                             + (" | KILL SWITCH ON" if self.risk.killed else ""))
+            rep["day"], rep["day_eq"] = today, eq
+            if today[:7] != rep["month"]:
+                rep["month"], rep["month_eq"] = today[:7], eq
+        self._report = rep
 
     def _step_symbol(self, s: str):
         if not self._update_bars(s):

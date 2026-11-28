@@ -13,6 +13,7 @@
   python main.py events                       # write upcoming macro events to events.yaml
   python main.py forecasters --file calls.csv  # is a signal channel / guru better than a coin flip?
   python main.py calc --equity 300 --notional 1500 --leverage 75 --margin-mode cross --stop 0.03 --tp 0.09
+  python main.py preflight  --mode testnet    # read-only check of keys, balance, account modes, symbols
   python main.py status                       # current multi-timeframe regime (needs Binance API)
   python main.py run        --mode paper      # 24/7 loop: paper | testnet | live
 """
@@ -41,7 +42,7 @@ def _setup_logging(cfg):
 def main():
     ap = argparse.ArgumentParser(description="Binance USDT-M futures bot")
     ap.add_argument("command", choices=["download", "backtest", "research", "compare", "scan", "montecarlo",
-                                       "portfolio", "news", "levels", "events", "forecasters", "calc", "status", "run"])
+                                       "portfolio", "news", "levels", "events", "forecasters", "calc", "preflight", "status", "run"])
     ap.add_argument("--config", default="config.yaml")
     ap.add_argument("--symbol", default="BTCUSDT")
     ap.add_argument("--start", default="2025-06-01")
@@ -172,6 +173,10 @@ def main():
         r = leverage_calc(a.equity, notional, a.leverage, a.margin_mode, a.stop, a.tp)
         for k, v in r.items():
             print(f"  {k:26s} {v:,.2f}" if isinstance(v, float) else f"  {k:26s} {v}")
+
+    elif a.command == "preflight":
+        from bot.preflight import run
+        sys.exit(0 if run(cfg) else 1)
 
     elif a.command == "status":
         from bot.data import ohlcv_from_ccxt
