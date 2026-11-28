@@ -22,6 +22,7 @@ import requests
 from .data import ohlcv_from_ccxt
 from .exchange import BinanceBroker, PaperBroker, Position, fetch_history, make_public_exchange
 from .risk import RiskState, portfolio_allows, size_position
+from .sleeve import Sleeve
 from .strategies.engine import REGISTRY, build_signals
 from .strategies.regime import describe
 
@@ -125,6 +126,7 @@ class Trader:
             self.broker = BinanceBroker(cfg, self.symbols)
         self.risk = RiskState(self.rp)
         self.health = StrategyHealth()
+        self.sleeve = Sleeve.from_cfg(cfg["sleeve"]) if cfg.get("sleeve", {}).get("enabled") else None
         self.events = load_events(cfg.get("events_file", "events.yaml"))
         if not self.events:
             self.notify.send("WARNING: no macro events loaded (events.yaml missing/empty) - news blackout is OFF")
@@ -159,13 +161,16 @@ class Trader:
         self.health.disabled = set(st.get("health_disabled", []))
         self.broker.pos = {s: Position(**p) for s, p in (st.get("positions") or {}).items()}
         self.processed = {s: pd.Timestamp(t) for s, t in (st.get("processed") or {}).items()}
+        if self.sleeve is not None and st.get("sleeve"):
+            self.sleeve = Sleeve.from_cfg(self.cfg["sleeve"], st["sleeve"])
         if isinstance(self.broker, PaperBroker):
             self.broker.cash = st.get("paper_cash", self.broker.cash)
 
     def _save_state(self):
         st = {"risk": self.risk.to_dict(), "positions": {s: asdict(p) for s, p in self.broker.pos.items()},
               "health_r": self.health.r, "health_disabled": sorted(self.health.disabled),
-              "processed": {s: str(t) for s, t in self.processed.items()}}
+              "processed": {s: str(t) for s, t in self.processed.items()},
+              "sleeve": self.sleeve.to_dict() if self.sleeve is not None else None}
         if isinstance(self.broker, PaperBroker):
             st["paper_cash"] = self.broker.cash
         tmp = self.state_file.with_suffix(".tmp")
@@ -231,7 +236,8 @@ class Trader:
             m = (eq / rep["month_eq"] - 1) * 100 if rep["month_eq"] else 0.0
             pos = ", ".join(f"{s} {'L' if p.side == 1 else 'S'} @{p.entry:.2f}" for s, p in self.broker.pos.items()) or "none"
             self.notify.send(f"DAILY {rep['day']}: equity ${eq:.2f} | day {d:+.2f}% | month {m:+.2f}% | "
-                             f"open: {pos}" + (" | KILL SWITCH ON" if self.risk.killed else ""))
+                             f"open: {pos}" + (" | KILL SWITCH ON" if self.risk.killed else "")
+                             + (f" | {self.sleeve.status()}" if self.sleeve is not None else ""))
             rep["day"], rep["day_eq"] = today, eq
             if today[:7] != rep["month"]:
                 rep["month"], rep["month_eq"] = today[:7], eq
@@ -351,16 +357,35 @@ class Trader:
             log.info("%s signal rejected: rounded size %.6f (=$%.2f) below exchange minimum", s, qty, qty * price)
             return
         risk_usd = qty * (abs(price - sl) + price * costs)
-        ok, why = portfolio_allows(list(self.broker.pos.values()), side, equity, rp, new_risk=risk_usd)
+        main_risk = risk_usd
+        ok, why = portfolio_allows([p for p in self.broker.pos.values()], side, equity, rp, new_risk=risk_usd)
         if not ok:
             log.info("%s signal %s ignored: %s", s, sig["strategy"], why)
             return
+        sleeve_frac, lev = 0.0, sz.leverage
+        if self.sleeve is not None and self.sleeve.eligible(sig["strategy"]):
+            extra = self.sleeve.extra_risk()
+            per_unit = abs(price - sl) + price * costs
+            add_qty = self.broker.round_qty(s, extra / per_unit) if per_unit > 0 else 0.0
+            if add_qty > 0:
+                tot_qty = self.broker.round_qty(s, qty + add_qty)
+                tot_notional = tot_qty * price
+                # leverage: keep liquidation >= liq_buffer x stop away, and margin within equity
+                stop_pct = abs(price - sl) / price
+                from .risk import MAINT_MARGIN
+                lev_cap = int(max(1, min(rp["max_leverage"], 1.0 / (rp["liq_buffer"] * stop_pct + MAINT_MARGIN))))
+                if tot_notional / lev_cap <= equity * 0.95:
+                    qty, lev = tot_qty, lev_cap
+                    risk_usd = qty * per_unit
+                    sleeve_frac = max(0.0, 1 - main_risk / risk_usd)
+                else:
+                    log.info("%s: sleeve size does not fit margin - main size only", s)
         if not self.broker.is_clean(s):
             self.notify.send(f"{s}: leftover orders could not be cancelled - entry skipped")
             return
         use_tp = cfg.get(sig["strategy"], {}).get("exit_mode", "fixed") != "signal"
         p = Position(side, qty, price, sl, tp, str(now), sig["strategy"], int(min(sig["max_bars"], 10**9)),
-                     sz.leverage, risk_usd, s, use_tp=use_tp)
+                     lev, risk_usd, s, use_tp=use_tp, sleeve_frac=sleeve_frac)
         try:
             p = self.broker.open(p, price)
         except Exception as e:
@@ -371,7 +396,8 @@ class Trader:
         self._save_state()
         self.notify.send(f"OPEN {'LONG' if side == 1 else 'SHORT'} {s} {p.qty} @ {p.entry:.4f} "
                          f"SL {p.sl:.4f}" + (f" TP {p.tp:.4f}" if use_tp else " (exit on signal)") +
-                         f" x{p.leverage} risk ${p.risk_usd:.2f} [{p.strategy}]")
+                         f" x{p.leverage} risk ${p.risk_usd:.2f} [{p.strategy}]"
+                         + (f" incl. sleeve {p.sleeve_frac:.0%}" if p.sleeve_frac else ""))
 
     def _on_closed(self, s: str, pos: Position, px: float, pnl: float, reason: str, now):
         self.risk.on_close(pnl, now)
@@ -381,6 +407,10 @@ class Trader:
             self.notify.send(msg)
         eq = self.broker.equity()
         self.notify.send(f"CLOSE {s} {reason} @ {px:.4f} PnL ${pnl:.2f} ({r:+.2f}R) equity ${eq:.2f}")
+        if self.sleeve is not None and pos.sleeve_frac:
+            for m in self.sleeve.on_trade(pnl * pos.sleeve_frac):
+                self.notify.send(m)
+            self.notify.send("SLEEVE " + self.sleeve.status())
         self._journal({"time": str(now), "symbol": s, "strategy": pos.strategy, "side": pos.side,
                        "entry": pos.entry, "exit": px, "qty": pos.qty, "leverage": pos.leverage,
                        "pnl": pnl, "r": r, "reason": reason, "equity": eq})

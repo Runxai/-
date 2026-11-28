@@ -170,3 +170,18 @@ def test_ensemble_live_window_matches_backtest_on_real_data():
         win = df.loc[:end].iloc[-need:]
         st_win = ensemble_state(ta.resample(win, "4h"), cfg["ensemble"]["lookbacks"])
         assert abs(st_win.loc[t] - st_full.loc[t]) < 1e-9, t
+
+
+def test_sleeve_banks_profit_and_refills():
+    from bot.sleeve import Sleeve
+    s = Sleeve(base=100, risk=0.1, bank_at=2.0, bank_share=0.5, refill_below=0.3, max_refills=2)
+    assert s.extra_risk() == pytest.approx(10)
+    s.on_trade(+110)                     # 210 -> bank (210-100)*0.5 = 55
+    assert s.bank == pytest.approx(55) and s.balance == pytest.approx(155)
+    s.on_trade(-140)                     # 15 < 30 -> refill to 100 from bank (85 > 55? no) -> not enough
+    assert s.balance == pytest.approx(15)
+    s.on_trade(-14.5)                    # 0.5 < 5 -> stopped
+    assert s.dead and s.extra_risk() == 0
+    s2 = Sleeve(base=100, bank=200)
+    s2.on_trade(-80)                     # 20 -> refilled to 100
+    assert s2.balance == 100 and s2.bank == pytest.approx(120) and s2.refills == 1

@@ -35,6 +35,7 @@ def test_paper_loop_runs_and_trades(tmp_path, monkeypatch):
     cfg = load_config()
     cfg.update(state_dir=str(tmp_path / "s"), log_dir=str(tmp_path / "l"), history_minutes=15000)
     cfg["breakout"].update(tf="1h", channel_filter=False, min_score=0.0)  # more signals on synthetic data
+    cfg["sleeve"].update(enabled=True, base=50.0, risk=0.10)
     tr = live.Trader(cfg, paper_equity=300)
     opened = 0
     for t in range(15000, len(df)):
@@ -45,3 +46,9 @@ def test_paper_loop_runs_and_trades(tmp_path, monkeypatch):
     assert opened > 0
     assert (tmp_path / "l" / "trades_paper.csv").exists()
     assert (tmp_path / "s" / "state_paper.json").exists()
+    import json
+    st = json.loads((tmp_path / "s" / "state_paper.json").read_text())
+    assert st["sleeve"] is not None and st["sleeve"]["balance"] != 50.0   # sleeve took part in trades
+    import pandas as pd
+    j = pd.read_csv(tmp_path / "l" / "trades_paper.csv")
+    assert len(j) > 0

@@ -136,6 +136,10 @@ DEFAULTS: dict = {
     # 3R target in every period -> keep empty. Backtest only (live uses fixed SL/TP).
     "exits": {},
 
+    # aggressive sleeve (bot/sleeve.py): extra size on the same tested signals, house-money banking
+    "sleeve": {"enabled": False, "base": 100.0, "risk": 0.10, "bank_at": 2.0, "bank_share": 0.5,
+               "refill_below": 0.3, "max_refills": 2, "strategies": []},
+
     "events_file": "events.yaml",    # macro events (UTC) -> no new entries around them
     "event_blackout_min": [30, 60],  # minutes before / after
 

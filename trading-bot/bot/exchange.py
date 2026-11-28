@@ -29,6 +29,7 @@ class Position:
     bars: int = 0
     use_tp: bool = True      # False for strategies that exit on signal (no exchange take-profit)
     sl_ok: bool = True       # False -> exchange stop missing; the loop keeps trying to fix it
+    sleeve_frac: float = 0.0 # share of this position (and its PnL) that belongs to the aggressive sleeve
 
 
 def make_public_exchange() -> ccxt.Exchange:
